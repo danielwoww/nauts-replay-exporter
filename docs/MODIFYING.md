@@ -1,0 +1,94 @@
+# Modifying the exporter
+
+## Code tour
+
+```text
+exporter/nauts_export.c   the DLL (single C file, ~600 lines)
+  EXPORT forwarders       #pragma comment(linker, "/export:...") -> xinput1_3_orig.dll
+  enum A_*                game addresses (VAs at the exe's preferred base 0x400000; VA() adds the ASLR delta)
+  EXPECT[]                first bytes of each used function = build check
+  load_job()              job-file parser (defaults + clip lines with key=value overrides)
+  hook5()/patch_bytes()   5-byte jmp hooks on "push ebp; mov ebp,esp; push -1" prologues, in-memory patches
+  frame_detour            per-frame callback on the game-logic thread (saves SSE registers - see below)
+  on_frame()              the job state machine: WAIT_MENU -> LOAD -> WAIT_HUD -> SETTLE -> FOLLOW -> EXPORT -> WAIT_ENC -> NEXT
+  start_export()          builds ExportOptions + applier and calls applyOptions
+nautsexport/replays.py    Replays.info / Chatlog.info parsing
+nautsexport/events.py     kills, deaths, multikills, announcements from the kill feed
+nautsexport/finders.py    clip builders (multikills, kills/deaths, overview stills, full match)
+nautsexport/jobs.py       job files, parallel workers, result collection, ffmpeg conversion
+nautsexport/game.py       paths, DLL install, ffmpeg-gpl management
+nautsexport/cli.py        argparse front end
+```
+
+Build after any change to the C file: `exporter\build.bat`, then `python -m nautsexport install` (the
+`export` command also re-installs the DLL when it changed).
+
+## Game addresses (build 423)
+
+All addresses are virtual addresses for image base `0x400000` (the exe is ASLR-relocated at run time).
+
+| address | what | notes |
+|---|---|---|
+| `0x94fe80` | per-frame update of the game-logic thread | called from the loop in `0x950fd0`; **gets a float in xmm1** |
+| `0x7e4fc0` | replay HUD setup (`this` = HUD) | HUD+0x54 export dock, HUD+0x5c toolbar |
+| `0x5610b0` | replay browser: search and watch | `thiscall(browser, std::string matchId, bool online)`, `ret 0x1c` |
+| `0x55e720` | `ReplaysFromDiskContainer::reloadReplaysFromDisk` | ecx = browser+0x64, float in xmm1 (`[0xf7498c]`) |
+| `0x10878e4` | global: menu manager | +0xec = replay browser |
+| `0x4ef490` | match-ID parser | base-30 alphabet, trailing `0` |
+| `0x80d7f0` | toolbar: select player (hotkeys 1–6) | `thiscall(toolbar, int slot)`; widgets at toolbar+100, info at widget+0x1c, name (wstring) at info+0x68 |
+| `0x813d60` | `ReplayVideoEncoderOptionsApplier::applyOptions` | `thiscall(applier*, options*)` |
+| `0x810050` | export dock button handler | builds the applier: dock+4, +0xc, +8, +0x14, +0x10 |
+| `0x810a50` | builds the options struct from the dock widgets | layout below |
+| `0x8142c0` / `0x814350` | getStartTime / getEndTime | start = min×60 + sec |
+| `0x8143d0` | applies the camera choice | case 3 follow current, case 4 free camera |
+| `0x7c1d80` / `0x7c1ce0` | camera director: follow player / free camera | director = applier[1] |
+| `0x788850` | camera clamp | map settings = `*(*(*(*(director+0x14)+0x1c)+0x30)+0x34)`, boundaries at +0x214.. |
+| `0x814850` | "Video recording finished" popup | patched to `ret 4` |
+| `0xa9eb80` | `SaveGameManager::save` | patched to `ret` in export mode |
+| `0x8630a0` | single-instance check | `OpenMutexW("Awesomenauts")` |
+| `0x8bc4a0` / `0x8ba440` | `VideoEncoderThreadManager` / `VideoEncoder` constructors | ffmpeg command lines are built here |
+| `0x815d90` | codec → command-line flags | reads `customCommand.txt` for codec 6 |
+| `0x8baec0` | `VideoEncoder::isX264EncoderAvailable` | runs `ffmpeg-gpl\ffmpeg -version` |
+
+Export options struct (0x58 bytes, `ExportOptions` in the C file):
+
+| offset | field |
+|---|---|
+| 0x00 | `std::string` frame rate text, e.g. `"60 fps"` (split on space) |
+| 0x18 | `std::string` resolution text, e.g. `"1920x1080"` (split on `x`) |
+| 0x30 | camera: 0 auto, 1 auto red, 2 auto blue, 3 current character, 4 current position |
+| 0x34 / 0x38 / 0x3c | start type (0 beginning, 1 current, 2 specific), minutes, seconds (floats) |
+| 0x40 / 0x44 / 0x48 | end type (0 end, 1 duration, 2 specific), minutes, seconds (floats) |
+| 0x4c | codec (0–4, 6) |
+| 0x50..0x57 | minimap, chat, topbar, gameplay messages, bought items, skill dock, music, sound |
+
+Camera director (applier[1]): +0x24 active controller, +0x28 camera object (x at +4, y at +8, zoom at
++0x20), +0x30 default zoom, +0x40 mode (0 auto, 2 follow, 3 free).
+
+## Pitfalls we hit (keep these in mind)
+
+* **SSE registers**: the per-frame function takes a float in `xmm1`. A hook that doesn't preserve
+  xmm0–xmm7 causes an integer divide-by-zero a few frames later.
+* **Hidden arguments**: `searchAndWatch` reads a bool after the by-value string (`ret 0x1c`); without it
+  the game takes the online path and calls a null pointer.
+* **Timing**: menus exist before they are usable — wait ~12 s after the browser object appears.
+* **Wrong thread**: game objects must only be touched from the game-logic thread (the frame hook), not
+  from the DLL's own thread or the window thread.
+* **The camera does not follow the recording player** by default; always select the player.
+* **Popups get recorded**: anything the game shows during an export ends up in the video.
+
+## Adding a feature
+
+* New per-clip option → add a field to `Clip` in the C file, parse it in `apply_setting()`, use it in
+  `start_export()` or the state machine, add it to `job_text()` / `Clip` in `jobs.py` and to the CLI.
+* New finder → a function in `finders.py` that returns `Clip`s (see `kill_clips`).
+* Reading more game state → see [REVERSE_ENGINEERING.md](REVERSE_ENGINEERING.md) for the toolkit; add a
+  `probe` mode log line first, then use it.
+
+## Porting to another game build (e.g. 4.7.2 / build 412)
+
+1. Analyse that exe with Ghidra (`re/ghidra`, see REVERSE_ENGINEERING.md).
+2. Find every address in the table again — the log strings are the same in all builds, so
+   `re/tools/strref.py "ReplayViewer constructor"` etc. lead straight to the functions.
+3. Check struct offsets (options struct, HUD/dock/toolbar fields, director, name path).
+4. Put the new addresses in a second table, select the table by checking `EXPECT[]` bytes per build.

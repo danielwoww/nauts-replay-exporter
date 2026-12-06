@@ -1,0 +1,91 @@
+# How it works
+
+## Replays are not videos
+
+A replay is a folder in `<game>\Data\Replays\Replay_YYYY_MM_DD_HH_MM_SS\`:
+
+| file | content |
+|---|---|
+| `Replays.info` | XML: map, game version, duration, `replayID`, and every player (name, class, skin, team, local?, bot?, joined/left times) |
+| `Chatlog.info` | XML: the kill feed, announcements and chat, each with `time` = whole seconds since the replay started |
+| `<steamid>_<from>_<to>.b` / `.c` | the recorded *game simulation* in 10-second blocks (bit-packed; the `_w` suffix marks the block where the match was won) |
+| `Data\Replays\Replays.info` | an index of all replays, used by the replay browser |
+
+There are no pictures in a replay. To make a video, the game has to load the map and re-run the match
+from the recorded data, exactly like the replay viewer does. That is why this tool drives the game instead
+of decoding replays itself.
+
+Only the game build that recorded a replay can play it back (`version` in `Replays.info`). Build 423 can
+also play replays of some earlier 5.0 builds (it ships old data versions in `Data\Versions`); replays of
+4.x builds cannot be played (the browser logs them as "Corrupt ReplaySummary").
+
+## The in-game encoder
+
+The replay viewer's toolbar has a video export dock ("Export replay to video file"): camera, start time,
+end time, frame rate, resolution, encoder, and eight checkboxes. When you press *Export video* the game:
+
+1. builds an options struct from the widgets and calls `ReplayVideoEncoderOptionsApplier::applyOptions`;
+2. sets up the camera, hides HUD parts, seeks the replay (by re-simulating from the start) and starts a
+   `VideoEncoderThreadManager` that renders every frame off-screen at the chosen resolution;
+3. pipes raw frames and audio into ffmpeg (see [FFMPEG.md](FFMPEG.md)):
+   ```text
+   ffmpeg_windows -r 60 -pix_fmt bgra -s 1920x1080 -f rawvideo -y -i -  <codec flags>  <name>-temp.mpeg
+   ffmpeg_windows -y -f s16le -acodec pcm_s16le -ar 44100 -ac 2 -i - -f vob -ac 2 -ab 320K <name>-tempAudio.wav
+   ffmpeg_windows -y -i <video> -i <audio> -map 0 -map 1 -vcodec copy -acodec copy <name>_0001.mpeg|.mp4
+   ```
+4. shows a "Video recording finished. Want to go to your video now?" popup.
+
+Rendering is faster than real time; a 15-second clip near the start of a match takes ~15 s, later clips
+take longer because seeking re-simulates the match from the beginning.
+
+## What the exporter DLL does
+
+The game loads `xinput1_3.dll` from its own folder. The exporter *is* that DLL: it forwards the XInput
+functions to the original (renamed `xinput1_3_orig.dll`) and, if the command line contains
+`-nautsjob <file>`, it:
+
+1. **checks the game build** by comparing the first bytes of every function it uses; any mismatch → it
+   disables itself and writes `error wrong-game-build`;
+2. **patches the game in memory** (never on disk):
+   * a 5-byte jump hook on the per-frame update function of the game-logic thread → the job runs one
+     step per frame, on the same thread as the game's own menu and replay code;
+   * a hook on the replay HUD's setup → it learns the HUD object, which leads to the toolbar, the
+     export dock and the camera director;
+   * the "recording finished" popup function → returns immediately (it would be filmed into the next clip);
+   * `SDL_GetAppState` → always "active", so the game keeps running when it is not the foreground window;
+   * `OpenMutexW("Awesomenauts")` → "not found", so several instances can run;
+   * `SaveGameManager::save` → returns immediately, so export runs never write your save game;
+3. **runs the job**, per clip:
+   * waits until the main menu exists, reloads the replay list from disk;
+   * calls the replay browser's *search and watch* function with the replay's **match ID** — the
+     replayID written in base 30 with the alphabet `0123456789BCFGHJKLMNPQRSTVWXYZ` plus a trailing `0`
+     (that is the code the Watch screen shows, e.g. `65X4T4G9V40T0`);
+   * waits for the replay HUD, reads the player names from the top-bar portraits and calls the
+     toolbar's *select player* function (what hotkeys 1–6 do) for the requested player — the replay
+     camera does **not** follow the recording player by default;
+   * for fixed cameras, writes the camera position and zoom (see below);
+   * fills the 0x58-byte export options struct and calls `applyOptions` directly;
+   * waits until the new video file appears in `Data\ReplayEncoder` and the temp files are gone, writes
+     `done <id> <file>` to `<job>.result`;
+   * clips from the same replay reuse the loaded replay; another replay is loaded straight from the
+     replay viewer;
+4. **quits the game** (`ExitProcess`) after the last clip.
+
+The Python side (`nautsexport.jobs`) writes the job file(s), starts the game (below-normal priority),
+watches the `.result` files, moves and converts each finished video, and writes `results_*.json`.
+
+### Fixed camera ("current position")
+
+The export dock's *Current position* camera keeps the camera where it is but resets its zoom from a
+default stored in the camera director. The exporter writes the wanted centre into the camera object and the
+wanted zoom into that default right before calling `applyOptions`, then restores the default. Measured
+behaviour: the visible width in world units equals the camera's zoom value (the game halves the default
+it reads), the view is clamped into the map's camera boundaries (read from the map settings, see
+`map_bounds()` in the DLL), and the minimum width is max(1.96, map height × 16/9). `camera=overview`
+centres on the boundaries and picks the width that shows the whole map.
+
+### Parallel exports
+
+Each worker is a separate game process with its own job file; the Python runner gives every worker whole
+replays because the game names output files `<replay>_0001`, `_0002`, … per replay. Two workers gave
+about 1.7× the throughput of one on an RTX 2070 / 8-core PC; each instance needs ~1.8 GB RAM.

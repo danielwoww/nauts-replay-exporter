@@ -1,0 +1,155 @@
+# Usage
+
+All commands: `python -m nautsexport [--game-dir DIR] <command> ...` (`-h` on any command for help).
+
+## Commands
+
+| command | what it does |
+|---|---|
+| `status` | game folder, exporter installed?, ffmpeg status, number of playable replays |
+| `replays [--player N] [--character C]` | list replays (map, length, replay ID, who recorded it and as what) |
+| `find multikills\|kills\|deaths ...` | search kill feeds and write a clip list (JSON) |
+| `export clips.json ...` | export a clip list with the game's encoder |
+| `install` / `uninstall` | put the exporter DLL in the game folder / restore the original |
+| `ffmpeg status\|install\|remove\|custom` | manage the ffmpeg the in-game encoder uses ([FFMPEG.md](FFMPEG.md)) |
+
+`--all-versions` lists replays from other game builds too (they cannot be exported by build 423).
+
+### find
+
+```text
+python -m nautsexport find multikills --player YourName --character ayla --min-kills 2 -o clips.json
+python -m nautsexport find kills --character ayla --pre 6 --post 3 -o kills.json
+python -m nautsexport find deaths --player YourName -o deaths.json
+python -m nautsexport find multikills --character ayla --overview -o with_stills.json
+```
+
+| option | default | |
+|---|---|---|
+| `--player NAME` | the player who recorded each replay | whose kills |
+| `--character C` | any | only replays where that player played C (`ayla`, or internal class names like `Vampire`) |
+| `--min-kills N` | 2 | multikills: 2 = doubles and up, 3 = triples and up |
+| `--window S` | 5 | multikills: max seconds between kills (matches the game's announcements) |
+| `--pre S` / `--post S` | 8 / 4 | clip starts S before the first kill / ends S after the last |
+| `--camera` | follow | camera for the clips (see below) |
+| `--overview` | off | also add a 2-second whole-map shot (+ PNG) of every moment |
+
+### export
+
+```text
+python -m nautsexport export clips.json -o clips --workers 2
+python -m nautsexport export clips.json --track-character ayla --quality x264-high --fps 30 --resolution 1280x720
+python -m nautsexport export clips.json --camera overview --snapshot 1 --no-chat --no-minimap
+python -m nautsexport export clips.json --camera position --x 11 --y 0.7 --zoom 8
+```
+
+**What to film**
+
+| option | |
+|---|---|
+| `--track-player NAME` | follow this player in every clip (clips from replays without them are skipped) |
+| `--track-character C` | follow whoever plays character C in each replay (prefers the recording player) |
+| `--camera MODE` | `follow` (a player), `auto` (the game's automatic director), `auto-red`, `auto-blue`, `position` (fixed), `overview` (fixed, whole map) |
+| `--x X --y Y --zoom W` | for `position`: centre of the view and visible width, in world units (see below) |
+| `--snapshot S` | also write a PNG S seconds into every clip |
+
+**Video**
+
+| option | default | |
+|---|---|---|
+| `--quality` | `mpeg-high` | in-game encoder: `mpeg-optimal`, `mpeg-high`, `mpeg-low`, `x264-high`, `x264-average`, `custom` (x264/custom need `ffmpeg install`) |
+| `--fps` | 60 | 24, 30, 60 |
+| `--resolution` | 1920x1080 | 640x360 … 3840x2160 (the in-game list) |
+| `--convert` | `nvenc` | re-encode to H.264 MP4: `nvenc` (NVIDIA GPU), `x264` (CPU), `none` (keep the game's file) |
+| `--crf` | 21 | conversion quality, lower = better and bigger |
+
+**The in-game checkboxes** — each has an on/off switch (defaults in brackets):
+`--minimap` [on], `--chat` [on], `--topbar` [off], `--gameplay-messages` [on], `--bought-items` [off],
+`--skill-dock` [on], `--music` [off], `--sound` [on]; e.g. `--no-chat --topbar`.
+
+**Running**
+
+| option | |
+|---|---|
+| `-o DIR` | output folder (default `clips`); a `results_*.json` and the job files/logs (`_jobs/`) go there too |
+| `--workers N` | game instances in parallel (each takes whole replays; 2–3 is sensible, ~1.8 GB RAM each) |
+| `--ids ...` / `--limit N` / `--skip-existing` | export part of a list |
+
+### Fixed camera coordinates
+
+The free camera uses the game's world units: the view centre (`x`, `y`, y pointing up) and the visible
+**width** (`zoom`); the height is width × 9/16. The game clamps the view to the map's camera boundaries
+and enforces a minimum width of max(1.96, map height × 16/9). `overview` computes the whole-map view
+automatically. Every exported positioned clip reports its map's boundaries in `results_*.json`
+(`"map_bounds": [left, right, top, bottom]`), e.g. `Multiplayer4`-style maps are roughly 19 × 4 units.
+
+## Clip lists (JSON)
+
+`find` writes, `export` reads, and your scripts can produce a list of clips:
+
+```json
+[
+  {"id": "0001", "replay": "Replay_2026_04_30_19_17_11", "replay_id": "109775243519868624",
+   "start": 106, "duration": 13, "name": "2026_04_30_19_17_11_DoubleKill_01m54s",
+   "player": "YourName", "camera": "follow", "x": null, "y": null, "zoom": null,
+   "snapshot": null, "meta": {"kills": [114, 115]}}
+]
+```
+
+`start`/`duration` are seconds on the replay timeline — the same clock as the kill feed (`Chatlog.info`)
+and the in-game time bar. `replay_id` is the `replayID` attribute of the replay's `Replays.info`.
+
+## Job files (what the DLL reads)
+
+`export` writes these for you, but you can also run the game directly:
+
+```text
+Awesomenauts.exe -nautsjob C:\path\job.txt
+```
+
+```text
+# defaults for following clips
+player YourName
+camera follow                # follow | auto | auto-red | auto-blue | position | overview
+position 11 0.7 8            # x y width for camera=position
+fps 60
+resolution 1920x1080
+codec 1                      # 0/1/2 MPEG1 optimal/high/low, 3/4 x264 high/average, 6 custom
+flags 11010101               # minimap chat topbar gameplayMessages boughtItems skillDock music sound
+# clip <id> <replayFolder> <replayID> <startSeconds> <durationSeconds> [key=value ...]
+clip a Replay_2026_04_30_19_17_11 109775243519868624 106 13
+clip b Replay_2026_04_30_19_17_11 109775243519868624 113 2 camera=overview
+clip c Replay_2026_04_18_14_34_34 109775242304916312 49 14 player=Some%20Name codec=3 flags=11111111
+```
+
+The game writes `<job>.log` (progress, player names found, timings) and `<job>.result`
+(`done <id> <file>`, `fail <id> <reason>`, `info <id> bounds L R T B`, `exit`) and quits when done.
+Clips of the same replay are exported in one go without reloading it.
+
+## Python API
+
+```python
+import nautsexport as nx
+
+game = nx.game.game_dir()
+replays = list(nx.iter_replays(nx.game.replays_dir(game), version=nx.game.SUPPORTED_BUILD))
+
+r = replays[-1]
+r.map, r.duration, r.local_player, [p.name for p in r.players]
+nx.kills(r)                      # [Kill(time, killer, victim), ...]
+nx.multikills(r, "YourName")     # [MultiKill(player, kills)], .label == "Double" ...
+nx.first_blood(r), nx.killing_sprees(r)
+
+clips = nx.finders.multikill_clips(replays, character="ayla", min_kills=3)
+clips += nx.finders.overview_stills(clips)
+settings = nx.Settings(workers=2, quality="mpeg-high", output=nx.jobs.Path("clips"))
+settings.flags.update(topbar=False, music=False)
+nx.export(clips, settings)
+```
+
+## Examples
+
+* [`examples/ayla_multikills.py`](../examples/ayla_multikills.py) — every double/triple kill as a character.
+* [`examples/kill_overview_stills.py`](../examples/kill_overview_stills.py) — whole-map shots + PNGs of kill moments.
+* [`examples/more_examples.py`](../examples/more_examples.py) — deaths, first bloods, a full match,
+  every kill on one rival, and kill/death/multikill statistics per character.

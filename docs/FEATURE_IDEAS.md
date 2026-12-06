@@ -1,0 +1,47 @@
+# Feature ideas
+
+Roughly ordered by value / effort.
+
+## Easy wins
+1. **Native NVENC output** – make `--quality custom` + an NVENC `customCommand.txt` the default and skip the
+   re-encode step (needs one test of which container the custom path writes).
+2. **Smaller files** – tune the conversion (`-cq 23`, `-preset p6`, optional HEVC/AV1) and add `--max-size`.
+3. **Montage builder** – concatenate exported clips (with a short crossfade and optional music) into one video
+   via ffmpeg, ordered by date, kill count or map.
+4. **Clip naming templates** – `--name "{date}_{map}_{label}_{victims}"`.
+5. **Resume & dedupe** – keep a database of exported clips (replay ID + start + settings hash) so repeated
+   runs only export new moments; retry failed clips automatically.
+6. **More finders** – killing sprees, shutdowns ("The Killing Spree of X has ended"), first blood by you,
+   kills with low health, kills on a specific character, base/turret kills (needs more kill-feed parsing).
+
+## Exporter (DLL) features
+7. **Playback speed** – export in slow motion (the replay viewer already supports 0.25×–4×,
+   `ReplayTimeControlDock::setPlaybackSpeed`), great for highlight cuts.
+8. **Kill-cam / highlight reel camera** – the game has `ReplayHighlightReelCameraController` and a kill-cam
+   dock; expose them as cameras.
+9. **Camera paths** – keyframed position/zoom over the clip (pan from the player to an overview), by updating
+   the free camera from the frame hook during the export.
+10. **Follow a character instead of a name** – read the class of each player in the HUD so clips can follow
+    "Ayla" even if the name is unknown or changed.
+11. **Per-clip HUD layout** – hide the chat but keep kill notifications, hide nameplates, clean "cinematic"
+    mode (needs finding the remaining HUD toggles).
+12. **Event detection from the simulation** – hook the game's kill/damage events while the replay plays to
+    get exact (sub-second) kill times, assists, damage numbers and positions — more precise than the
+    whole-second kill feed and works for every player.
+13. **Death/kill positions for stills** – log the killer's/victim's world position at kill time and frame
+    the fixed camera on the fight automatically (smart "position" camera).
+14. **Truly hidden window** – start the game in a small window on a hidden desktop / off-screen; the encoder
+    renders off-screen at full resolution anyway. Also skip the 30-second start-up by keeping one
+    instance alive and feeding it jobs over a named pipe ("export server").
+15. **Lower resource use** – disable music/sound playback devices, background quality low, cap the render
+    loop while waiting.
+
+## Wider support
+16. **Build 412 (4.7.2) support** – port the address table so the 1,300+ older replays can be exported from
+    the Awesomenauts2 install (see MODIFYING.md → porting).
+17. **Other languages** – the kill-feed parser assumes English game text; add patterns per localisation.
+18. **GUI / web front end** – browse replays, preview kill moments on a timeline, tick what to export.
+19. **Batch from the replay browser's online IDs** – export someone else's shared match ID when online
+    services are available (private servers).
+20. **Replay file parser** – decode the `.b/.c` blocks (positions, abilities) for analytics without the game,
+    building on the community's earlier format notes.

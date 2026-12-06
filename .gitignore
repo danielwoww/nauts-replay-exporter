@@ -1,0 +1,16 @@
+# build outputs (attach xinput1_3.dll to a GitHub release instead)
+exporter/*.dll
+exporter/*.obj
+exporter/*.lib
+exporter/*.exp
+# exported videos, job files, personal clip lists
+clips/
+_jobs/
+*.json
+!examples/*.json
+# python
+__pycache__/
+*.pyc
+# never commit game files
+*.exe
+*.mdmp

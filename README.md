@@ -17,7 +17,9 @@ python -m nautsexport export clips.json --workers 2 --no-topbar --no-music
   whole-map overview), start time, duration, fps, resolution, encoder quality and all eight checkboxes.
 * **Fixed-camera "stills"** – frame the entire map (or any area) at a kill moment and get a video + PNG.
 * **Find the moments** – Python library that reads replay metadata and kill feeds: multikills, kills,
-  deaths, first bloods, killing sprees, per-character stats …
+  deaths, first bloods, killing sprees, per-character stats … and a **close-call analysis** that reads the
+  recorded health/damage data in replays: just-enough kills, low-HP kills, skillshot kills (exact times).
+* **Old replays too** – 4.7.2 (version 412) replays play on the current game, no conversion needed.
 * **Fast** – the game encodes straight to H.264 on the GPU (NVENC), runs 2–3 instances side by side, and
   an export server keeps instances running so there is no start-up per batch.
 * **Slow motion / fast forward** – record at 0.125×–8× playback speed.
@@ -62,6 +64,8 @@ To remove everything from the game folder: `python -m nautsexport uninstall` and
 exporter/       the in-game part: nauts_export.c -> xinput1_3.dll (proxy, 32-bit)
 nautsexport/    Python package + CLI (replay parsing, kill-feed events, clip finders, job runner)
 examples/       scripts: multikills, overview stills, deaths, first bloods, full matches, stats ...
+analysis/       close-call analysis from recorded replay data (health tracks, damage numbers, animations)
+gui/            desktop app (tkinter): search replays and moments, all export settings, mass export
 re/             the reverse-engineering toolkit (Ghidra scripts, Frida scripts, small PE/minidump tools)
 docs/           documentation
 ```

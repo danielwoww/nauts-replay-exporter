@@ -176,6 +176,24 @@ settings.flags.update(topbar=False, music=False)
 nx.export(clips, settings)
 ```
 
+## Close calls (recorded health and damage data)
+
+Replays store recorded state per character: HP tracks, every damage number, animations and effects.
+`analysis/closecall` reads it with the game's own parser (see its README) and classifies kills:
+
+```text
+python analysis\closecall\closecall.py extract --class Vampire      # ~0.3 s per replay (+30 s per game start)
+python analysis\closecall\closecall.py analyze -o moments.json
+```
+```python
+clips = nx.finders.closecall_clips("moments.json", nx.game.replays_dir(game),
+                                   kinds=("just_enough", "low_hp_player", "skillshot_kill"), pre=6, post=3)
+nx.export(clips, nx.Settings())
+```
+
+Kinds: `single`, `just_enough` (the final hit barely exceeded the victim's HP), `low_hp_player` (≤ 20 % HP),
+`skillshot_kill` (Ayla's Evil Eye), `ability_kill`; clips start from the exact death time (sub-second).
+
 ## Examples
 
 * [`examples/ayla_multikills.py`](../examples/ayla_multikills.py) — every double/triple kill as a character.

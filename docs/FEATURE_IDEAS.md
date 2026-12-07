@@ -27,9 +27,9 @@ export servers (`server start`), condition-based waits and per-clip timing in `r
     "Ayla" even if the name is unknown or changed.
 11. **Per-clip HUD layout** – hide the chat but keep kill notifications, hide nameplates, clean "cinematic"
     mode (needs finding the remaining HUD toggles).
-12. **Event detection from the simulation** – hook the game's kill/damage events while the replay plays to
-    get exact (sub-second) kill times, assists, damage numbers and positions — more precise than the
-    whole-second kill feed and works for every player.
+12. **Event detection** – partly done: replays contain recorded HP tracks and damage numbers for every
+    player (analysis/closecall reads them). Next: move the extraction into the DLL as an "analyze" job mode
+    (no Frida), add assists, positions, and ability rules for other characters.
 13. **Death/kill positions for stills** – log the killer's/victim's world position at kill time and frame
     the fixed camera on the fight automatically (smart "position" camera).
 14. **Truly hidden window** – start the game in a small window on a hidden desktop / off-screen; the encoder

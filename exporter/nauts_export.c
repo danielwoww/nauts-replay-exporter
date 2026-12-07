@@ -6,6 +6,7 @@
  * XInput export is forwarded to it. Without the -nautsjob argument the DLL does nothing at all.
  *
  *     Awesomenauts.exe -nautsjob "C:\path\job.txt"        one job, then quit
+ *     extra switches: -nautswindow 1280x720 (windowed, Config.txt untouched), -nautshidden (hide the window)
  *     Awesomenauts.exe -nautsserver "C:\path\queue"       stay running; process every <queue>\*.job
  *                                                          (oldest name first), then wait for more; a file
  *                                                          named "quit" in the queue stops the game
@@ -26,7 +27,7 @@
  *     codec 1                    0/1/2 MPEG1 optimal/high/low, 3/4 x264 high/average, 6 custom
  *     flags 1 1 0 1 0 1 0 1      minimap chat topbar gameplayMessages boughtItems skillDock music sound
  *     encoder -vcodec h264_nvenc ...   replace the x264-high flags (codec 3 -> ffmpeg-gpl, .mp4), e.g. NVENC
- *     offline 1                  press "Play offline" once the menu is up (default; 0 = stay online)
+ *     offline 1                  EXPERIMENTAL: press "Play offline" once the menu is up (crashed in tests)
  *     probe 1                    log camera values for 30 s after a replay loads (for development)
  *   Clips:
  *     clip <id> <replayFolder> <replayID> <startSeconds> <durationSeconds> [key=value ...]
@@ -140,7 +141,9 @@ static int    g_nclips, g_cur;
 static Clip   g_def;                         /* defaults for following clips */
 static char   g_jobPath[MAX_PATH], g_logPath[MAX_PATH], g_resPath[MAX_PATH], g_encDir[MAX_PATH];
 static int    g_probe;
-static int    g_offline = 1;                 /* "offline 0" keeps the game's online connection */
+static int    g_offline = 0;                 /* "offline 1": press "Play offline" (EXPERIMENTAL: crashed in tests) */
+static int    g_winW, g_winH;                /* -nautswindow WxH: windowed instead of the Config.txt mode */
+static BOOL   g_hidden;                      /* -nautshidden: hide the game window (rendering continues) */
 static char   g_encoderFlags[512];           /* "encoder <flags>": replaces the x264-high flags (codec 3) */
 static char   g_serverDir[MAX_PATH];         /* -nautsserver <dir>: keep running, take *.job files from dir */
 static BOOL   g_jobActive;
@@ -298,10 +301,38 @@ static HANDLE WINAPI fake_OpenMutexW(DWORD access, BOOL inherit, LPCWSTR name) {
     return OpenMutexW(access, inherit, name);
 }
 
+/* -nautswindow / -nautshidden: the game creates its window with SDL 1.2's SDL_SetVideoMode(w, h, bpp, flags)
+   using Config.txt values; change them on the way in so Config.txt itself is never touched. The replay encoder
+   renders off-screen at the export resolution, so the window size doesn't affect the videos. */
+#define SDL_FULLSCREEN_FLAG 0x80000000u
+#define SDL_NOFRAME_FLAG    0x00000020u
+static void *(__cdecl *g_realSetVideoMode)(int, int, int, unsigned);
+static void *__cdecl fake_SetVideoMode(int w, int h, int bpp, unsigned flags) {
+    if (g_winW > 0 && g_winH > 0) {
+        xlog("SDL_SetVideoMode %dx%d flags %08X -> windowed %dx%d", w, h, flags, g_winW, g_winH);
+        w = g_winW; h = g_winH;
+        flags &= ~(SDL_FULLSCREEN_FLAG | SDL_NOFRAME_FLAG);
+    }
+    return g_realSetVideoMode(w, h, bpp, flags);
+}
+static void hide_game_window(void) {
+    static BOOL done;
+    if (done || !g_hidden) return;
+    DWORD pid = GetCurrentProcessId();
+    for (HWND h = FindWindowW(NULL, NULL); h; h = GetWindow(h, GW_HWNDNEXT)) {
+        DWORD wp; GetWindowThreadProcessId(h, &wp);
+        if (wp == pid && IsWindowVisible(h) && !GetWindow(h, GW_OWNER)) {
+            ShowWindow(h, SW_HIDE);                      /* off the screen and the taskbar */
+            done = TRUE;
+            xlog("game window hidden");
+        }
+    }
+}
+
 /* keep the game believing it has focus, so it keeps updating in the background */
 static int __cdecl fake_GetAppState(void) { return 7; /* SDL_APPMOUSEFOCUS|SDL_APPINPUTFOCUS|SDL_APPACTIVE */ }
 
-static void patch_iat(const char *dll, const char *fn, void *replacement) {
+static void *patch_iat(const char *dll, const char *fn, void *replacement) {
     IMAGE_DOS_HEADER *dos = (IMAGE_DOS_HEADER *)g_base;
     IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)(g_base + dos->e_lfanew);
     IMAGE_DATA_DIRECTORY dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
@@ -314,13 +345,15 @@ static void patch_iat(const char *dll, const char *fn, void *replacement) {
             IMAGE_IMPORT_BY_NAME *ibn = (IMAGE_IMPORT_BY_NAME *)(g_base + names->u1.AddressOfData);
             if (strcmp((char *)ibn->Name, fn)) continue;
             DWORD old; VirtualProtect(&iat->u1.Function, 4, PAGE_READWRITE, &old);
+            void *orig = (void *)(uintptr_t)iat->u1.Function;
             iat->u1.Function = (DWORD)(uintptr_t)replacement;
             VirtualProtect(&iat->u1.Function, 4, old, &old);
             xlog("patched %s!%s", dll, fn);
-            return;
+            return orig;
         }
     }
     xlog("WARNING: import %s!%s not found", dll, fn);
+    return NULL;
 }
 
 /* ---------------------------------------------------------------- game helpers */
@@ -580,9 +613,12 @@ static void server_log_path(void) { snprintf(g_logPath, MAX_PATH, "%s\\server.lo
 
 static void on_frame(void) {
     g_frames++;
-    if (GetTickCount() - g_lastBeat > 30000) {
+    hide_game_window();
+    if (GetTickCount() - g_lastBeat > (g_state <= S_WAIT_HUD ? 3000u : 30000u)) {
         g_lastBeat = GetTickCount();
-        xlog("beat: frame %lu state %d clip %d/%d", g_frames, g_state, g_cur, g_nclips);
+        unsigned char *net = (unsigned char *)rd(rd(rd(*(void **)VA(A_NETWORK_MANAGER), 8), 0x24), 0x84);
+        xlog("beat: frame %lu state %d clip %d/%d | net +2c %d +2d %d +40 %d", g_frames, g_state, g_cur, g_nclips,
+             net ? net[0x2c] : -1, net ? net[0x2d] : -1, net ? *(int *)(net + 0x40) : -1);
     }
     switch (g_state) {
     case S_WAIT_MENU: {
@@ -590,6 +626,17 @@ static void on_frame(void) {
         if (b && !g_menuSeen) { g_menuSeen = GetTickCount(); xlog("menu objects exist - waiting for the menu to settle"); }
         if (g_menuSeen && GetTickCount() - g_menuSeen > 12000) {
             xlog("menu ready");
+            {   void *obj = rd(rd(rd(*(void **)VA(A_NETWORK_MANAGER), 8), 0x24), 0x84);
+                uintptr_t *vt = (uintptr_t *)rd(obj, 0);
+                if (vt) xlog("network object %p vtable %08X: %08X %08X %08X %08X %08X %08X %08X %08X %08X %08X %08X %08X",
+                             obj, (unsigned)((uintptr_t)vt - g_base + IMAGE_BASE),
+                             (unsigned)(vt[4] - g_base + IMAGE_BASE), (unsigned)(vt[5] - g_base + IMAGE_BASE),
+                             (unsigned)(vt[6] - g_base + IMAGE_BASE), (unsigned)(vt[7] - g_base + IMAGE_BASE),
+                             (unsigned)(vt[8] - g_base + IMAGE_BASE), (unsigned)(vt[9] - g_base + IMAGE_BASE),
+                             (unsigned)(vt[10] - g_base + IMAGE_BASE), (unsigned)(vt[11] - g_base + IMAGE_BASE),
+                             (unsigned)(vt[12] - g_base + IMAGE_BASE), (unsigned)(vt[13] - g_base + IMAGE_BASE),
+                             (unsigned)(vt[14] - g_base + IMAGE_BASE), (unsigned)(vt[15] - g_base + IMAGE_BASE));
+            }
             if (g_offline) go_offline();
             reload_replays_from_disk(b);
             enter(g_serverDir[0] ? S_IDLE : S_LOAD);
@@ -717,10 +764,14 @@ static BOOL parse_cmdline(void) {
         if (!_wcsicmp(argv[i], L"-nautsjob")) {
             WideCharToMultiByte(CP_ACP, 0, argv[i + 1], -1, g_jobPath, MAX_PATH, NULL, NULL);
             ok = TRUE;
+        } else if (!_wcsicmp(argv[i], L"-nautswindow")) {
+            swscanf(argv[i + 1], L"%dx%d", &g_winW, &g_winH);
         } else if (!_wcsicmp(argv[i], L"-nautsserver")) {
             WideCharToMultiByte(CP_ACP, 0, argv[i + 1], -1, g_serverDir, MAX_PATH, NULL, NULL);
             ok = TRUE;
         }
+    for (int i = 1; argv && i < argc; i++)
+        if (!_wcsicmp(argv[i], L"-nautshidden")) g_hidden = TRUE;
     LocalFree(argv);
     return ok;
 }
@@ -765,6 +816,8 @@ static void activate(void) {
         g_jobActive = TRUE;
     }
     patch_iat("SDL.dll", "SDL_GetAppState", (void *)fake_GetAppState);
+    if (g_winW > 0 && g_winH > 0)
+        g_realSetVideoMode = (void *(__cdecl *)(int, int, int, unsigned))patch_iat("SDL.dll", "SDL_SetVideoMode", (void *)fake_SetVideoMode);
     patch_iat("KERNEL32.dll", "OpenMutexW", (void *)fake_OpenMutexW);
     static const unsigned char ret[] = {0xC3};                /* export runs never write the save game, */
     patch_bytes(VA(A_SAVEGAME_SAVE), ret, 1);                 /* so parallel instances can't corrupt it */

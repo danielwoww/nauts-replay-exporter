@@ -78,6 +78,8 @@ python -m nautsexport export clips.json --camera position --x 11 --y 0.7 --zoom 
 | `-o DIR` | output folder (default `clips`); a `results_*.json` and the job files/logs (`_jobs/`) go there too |
 | `--workers N` | game instances in parallel (each takes whole replays; 2–3 is sensible, ~1.8 GB RAM each) |
 | `--server` | send the job to running export servers instead of starting the game |
+| `--window WxH` | run the game windowed at that size (e.g. `960x540`) instead of the `Config.txt` mode; videos keep `--resolution`, `Config.txt` is not changed |
+| `--hidden` | hide the game window (no window, no taskbar button) while it exports; combine with `--window` |
 | `--ids ...` / `--limit N` / `--skip-existing` | export part of a list |
 
 ### Export server
@@ -91,6 +93,8 @@ python -m nautsexport export more.json --server --speed 0.5
 python -m nautsexport server status
 python -m nautsexport server stop
 ```
+
+`server start` also takes `--window WxH` and `--hidden`.
 
 Each server is `Awesomenauts.exe -nautsserver <queue>` (queues in `%LOCALAPPDATA%\nautsexport\server\`); it
 processes every `*.job` file dropped in its queue (oldest name first), writes `<job>.log` / `<job>.result`,

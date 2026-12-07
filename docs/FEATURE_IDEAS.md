@@ -40,8 +40,10 @@ export servers (`server start`), condition-based waits and per-clip timing in `r
 ## Wider support
 16. ~~Build 412 (4.7.2) replays~~ – done: the current game plays them with a player-id width switch
     (docs/OLD_REPLAYS.md), no old install needed.
-21. **Automatic "Play offline"** – when Steam/back-end is unreachable the game shows a connection dialog that
-    gets recorded; trigger the menu action `Switch_To_Offline` (0x0e) from the DLL instead of requiring Steam.
+21. **Automatic "Play offline"** – calling the action function (0x60bc40) from the frame hook crashed the game
+    a moment later on another thread (the flag it sets, network object +0x2d, triggers teardown). Next tries:
+    run it on the thread that handles menu input, or inject the button press into the connection screen's
+    own menu, or keep the connection screen from being drawn into the encoder's render target.
 22. **Vsync off in export mode** – measured ~13 % faster rendering with vsync off; set the D3D present
     interval to immediate from the DLL (don't touch Config.txt).
 17. **Other languages** – the kill-feed parser assumes English game text; add patterns per localisation.

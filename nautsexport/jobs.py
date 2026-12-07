@@ -64,6 +64,8 @@ class Settings:
     game: Path | None = None
     timeout: float = 6 * 3600
     extra: list = field(default_factory=list)   # raw job directives, e.g. ["probe 1", "offline 0"]
+    window: str = ""                # "1280x720": run the game windowed at that size (Config.txt untouched)
+    hidden: bool = False            # hide the game window while it exports
 
 
 def load_clips(path: Path) -> list[Clip]:
@@ -182,11 +184,39 @@ def phase_timings(log_path: Path) -> dict:
     return out
 
 
+def connection_dialog_recorded(video: Path, times=(0.5, 1.5)) -> bool:
+    """True if the game's "Establishing connection... Connecting to Steam" screen is in the video: two
+    full-width teal lines at ~43 % and ~57 % of the frame height (measured on 640x360 frames)."""
+    w, h = 640, 360
+    for t in times:
+        raw = subprocess.run([_ffmpeg(), "-v", "error", "-ss", f"{t}", "-i", str(video), "-frames:v", "1",
+                              "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-"],
+                             capture_output=True, creationflags=0x4000).stdout
+        if len(raw) != w * h * 3:
+            continue
+        def teal_row(lo, hi, g_min):
+            for y in range(int(lo * h), int(hi * h) + 1):
+                row = raw[y * w * 3:(y + 1) * w * 3]
+                n = sum(1 for x in range(0, w * 3, 3 * 4)                   # every 4th pixel
+                        if row[x] < 70 and row[x + 1] > g_min and row[x + 2] > g_min and row[x + 1] > 2 * row[x])
+                if n > 0.9 * (w // 4):
+                    return True
+            return False
+        if teal_row(0.41, 0.46, 80) and teal_row(0.54, 0.59, 50):     # bright top line, dimmer bottom line
+            return True
+    return False
+
+
 def write_job(path: Path, clips: list[Clip], s: Settings) -> None:
     """Write atomically: the export server polls its queue folder and must never see half a job."""
     tmp = path.with_suffix(".tmp")
     tmp.write_text(job_text(clips, s), encoding="utf-8")
     tmp.replace(path)
+
+
+def window_args(window: str = "", hidden: bool = False) -> list[str]:
+    out = ["-nautswindow", window] if window else []
+    return out + (["-nautshidden"] if hidden else [])
 
 
 def start_game(game: Path, *args: str) -> subprocess.Popen:
@@ -232,7 +262,7 @@ def export(clips: list[Clip], s: Settings, log=print) -> dict:
             res.unlink(missing_ok=True)
             if workers:
                 time.sleep(5)                                 # stagger start-up (disk + GPU load)
-            proc = start_game(game, "-nautsjob", str(job))
+            proc = start_game(game, "-nautsjob", str(job), *window_args(s.window, s.hidden))
             workers.append({"res": res, "seen": 0, "job": job, "alive": (lambda p=proc: p.poll() is None),
                             "done": False})
             log(f"worker {i}: {len(part)} clips from {len({c.replay for c in part})} replays (log {job.name}.log)")
@@ -254,6 +284,10 @@ def export(clips: list[Clip], s: Settings, log=print) -> dict:
                         out = convert(enc / arg, out_dir / name, s)
                         r = results.setdefault(cid, {})
                         r.update(status="ok", file=str(out))
+                        if connection_dialog_recorded(out):
+                            r.update(status="dialog", error="the game's connection dialog was recorded - "
+                                     "re-export this clip (is Steam running?)")
+                            log(f"{cid}: WARNING connection dialog recorded in {out.name}")
                         if c.snapshot is not None:
                             png = out.with_suffix(".png")
                             snapshot(out, c.snapshot, png)

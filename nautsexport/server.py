@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 
 from . import game as G
-from .jobs import start_game
+from .jobs import start_game, window_args
 
 STATE_DIR = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "nautsexport" / "server"
 STATE = STATE_DIR / "servers.json"
@@ -42,7 +42,8 @@ def running_queues() -> list[dict]:
     return out
 
 
-def start(count: int = 1, game_dir=None, wait: bool = True, log=print) -> list[dict]:
+def start(count: int = 1, game_dir=None, wait: bool = True, log=print, window: str = "",
+          hidden: bool = False) -> list[dict]:
     game = G.game_dir(game_dir)
     G.require_steam()
     G.install_exporter(game)
@@ -58,7 +59,7 @@ def start(count: int = 1, game_dir=None, wait: bool = True, log=print) -> list[d
         (q / "server.log").unlink(missing_ok=True)
         for old in q.glob("*.job"):                   # unfinished jobs of a previous server: don't re-run
             old.replace(old.with_name(old.name + ".stale"))
-        proc = start_game(game, "-nautsserver", str(q))
+        proc = start_game(game, "-nautsserver", str(q), *window_args(window, hidden))
         servers.append({"index": i, "pid": proc.pid, "queue": str(q), "started": time.time()})
         log(f"server {i}: pid {proc.pid}, queue {q}")
         time.sleep(5)

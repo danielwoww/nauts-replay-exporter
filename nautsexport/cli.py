@@ -76,7 +76,8 @@ def cmd_export(args):
     s = J.Settings(fps=args.fps, resolution=args.resolution, quality=args.quality, cq=args.cq,
                    encoder_flags=args.encoder_flags or "", camera=args.camera or "follow",
                    flags={k: getattr(args, k) for k in J.CHECKBOXES}, convert=args.convert, crf=args.crf,
-                   output=out, workers=args.workers, server=args.server, game=args.game_dir)
+                   output=out, workers=args.workers, server=args.server, game=args.game_dir,
+                   window=args.window or "", hidden=args.hidden)
     if not clips:
         print("nothing to export"); return
     if G.is_running() and not args.server:
@@ -107,7 +108,7 @@ def cmd_status(args):
 def cmd_server(args):
     from . import server
     if args.action == "start":
-        server.start(args.count, args.game_dir)
+        server.start(args.count, args.game_dir, window=args.window or "", hidden=args.hidden)
     elif args.action == "stop":
         server.stop()
     for st in server.status():
@@ -158,6 +159,9 @@ def main(argv=None):
     p.add_argument("--skip-existing", action="store_true")
     p.add_argument("--workers", type=int, default=1, help="game instances in parallel (2-3; ~1.8 GB RAM each)")
     p.add_argument("--server", action="store_true", help="use running export servers (see `server start`)")
+    p.add_argument("--window", metavar="WxH", help="run the game windowed at this size, e.g. 1280x720 "
+                   "(videos keep --resolution; Config.txt is not changed)")
+    p.add_argument("--hidden", action="store_true", help="hide the game window while exporting")
     g = p.add_argument_group("what to track")
     g.add_argument("--track-player", help="follow this player name in every clip")
     g.add_argument("--track-character", help="follow whoever plays this character (e.g. ayla)")
@@ -197,6 +201,8 @@ def main(argv=None):
     p = sub.add_parser("server", help="keep game instances running and feed them jobs (no start-up per export)")
     p.add_argument("action", choices=["start", "stop", "status"])
     p.add_argument("--count", type=int, default=1, help="number of server instances")
+    p.add_argument("--window", metavar="WxH", help="run the servers windowed at this size")
+    p.add_argument("--hidden", action="store_true", help="hide the server windows")
     p.set_defaults(f=cmd_server)
 
     p = sub.add_parser("ffmpeg", help="manage the ffmpeg the in-game encoder uses")

@@ -38,7 +38,7 @@ def steam_running() -> bool:
 def require_steam() -> None:
     """Without Steam the game shows an "Establishing connection... Connecting to Steam" dialog that ends up
     in every exported video."""
-    if not steam_running():
+    if not steam_running() and not os.environ.get("NAUTS_NO_STEAM_CHECK"):
         raise SystemExit("Steam is not running - start Steam first (without it the game's 'Connecting to Steam' "
                          "dialog is recorded into every clip)")
 

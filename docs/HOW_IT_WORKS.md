@@ -72,6 +72,18 @@ functions to the original (renamed `xinput1_3_orig.dll`) and, if the command lin
 4. **quits the game** (`ExitProcess`) after the last clip — or, in server mode (`-nautsserver <queue>`),
    archives the job (`*.job.done`), goes back to polling the queue folder and only quits on a `quit` file.
 
+Window and connection:
+* **`-nautswindow WxH` / `-nautshidden`** — the game creates its window with SDL 1.2's `SDL_SetVideoMode`
+  using the `Config.txt` values; the DLL hooks that import and changes the size/flags on the way in (no
+  `Config.txt` edit), and hides the window once it exists. The encoder renders off-screen at the export
+  resolution, so window size and visibility don't affect the videos (tested: hidden window, 1080p output).
+* **Steam / connection screen** — without Steam (or when the back-end can't be reached) the game shows an
+  "Establishing connection... Connecting to Steam" screen that is recorded into clips. `export` refuses to
+  start without `steam.exe`, and every finished video is checked for that screen (two full-width teal lines
+  at 43 %/57 % height); affected clips get `"status": "dialog"`. Pressing the game's own "Play offline"
+  action from the DLL (`Switch_To_Offline`, `0x60bc40`, which sets a flag on the network object) crashed the
+  game in tests, so it is only available as the experimental `offline 1` job directive.
+
 Two more in-memory changes per job:
 * **`encoder <flags>`** — the codec→flags function pushes the address of the x264-high flag string
   (`push 0xf30330` at `0x815df7`); the DLL rewrites that instruction's operand to point at its own string,

@@ -18,6 +18,8 @@ nautsexport/events.py     kills, deaths, multikills, announcements from the kill
 nautsexport/finders.py    clip builders (multikills, kills/deaths, overview stills, full match)
 nautsexport/jobs.py       job files, parallel workers, result collection, ffmpeg conversion
 nautsexport/server.py     export servers: start/stop/status, queue folders
+analysis/closecall/       close-call extraction (game's block parser via Frida) + classification
+gui/                      tkinter app (core.py = logic without tkinter, nauts_gui.py = UI, tests/)
 nautsexport/game.py       paths, DLL install, ffmpeg-gpl management
 nautsexport/cli.py        argparse front end
 ```

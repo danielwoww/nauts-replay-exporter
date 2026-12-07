@@ -55,6 +55,10 @@ python -m nautsexport export clips.json --workers 2 --no-topbar --no-music
    The game starts, exports every clip and quits. With the default `--quality nvenc` the game writes H.264
    MP4 directly on an NVIDIA GPU (no NVIDIA GPU: `--quality x264-high` or `--quality mpeg-high`).
 6. Many batches? `python -m nautsexport server start --count 2`, then `export ... --server`.
+7. Prefer a window? `python gui
+auts_gui.py` — search replays and moments (multikills, kills, deaths,
+   first bloods, sprees, close calls), set every export option and mass-export (see [gui/README.md](gui/README.md)).
+8. Run the game windowed or hidden while it exports: `--window 960x540 --hidden`.
 
 To remove everything from the game folder: `python -m nautsexport uninstall` and `python -m nautsexport ffmpeg remove`.
 

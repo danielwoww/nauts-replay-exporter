@@ -82,7 +82,6 @@ python -m nautsexport export clips.json --camera position --x 11 --y 0.7 --zoom 
 | `--hidden` | hide the game window (no window, no taskbar button) while it exports; combine with `--window` |
 | `--mute-game` | mute the game's sound output while it exports (its per-app volume-mixer switch); **the videos keep their sound** (use `--no-sound` to leave sound out of the videos) |
 | `--frame-size W` / `--frame-min W` / `--frame-margin M` | `camera=frame`: fixed width / smallest width / room around the players (see below) |
-| `--realtime` | experimental: hold the game to real time while recording (one frame per 1/fps s, via the frame writes to ffmpeg) - try it if a clip's sound is choppy; exports take about as long as the clip |
 | `--no-clean-start` | don't reload a replay that already played past a clip's start (with gameplay messages on, later kill messages would show at the clip start) |
 | `--offline-wait S` | Steam running but the game can't reach its servers: wait `S` seconds (default 20) at the menu, then close the "Connecting to Steam" popup anyway (offline mode) |
 | `--ids ...` / `--limit N` / `--skip-existing` | export part of a list |

@@ -81,8 +81,7 @@ def cmd_export(args):
                    offline_wait=args.offline_wait,
                    extra=[f"{k} {v:g}" for k, v in (("frame_min", args.frame_min), ("frame_margin", args.frame_margin),
                                                     ("frame_size", args.frame_size), ("frame_max", args.frame_max))
-                          if v is not None] + (["clean_start 0"] if args.no_clean_start else [])
-                   + (["realtime 1"] if args.realtime else []))
+                          if v is not None] + (["clean_start 0"] if args.no_clean_start else []))
     if not clips:
         print("nothing to export"); return
     if G.is_running() and not args.server:
@@ -188,8 +187,6 @@ def main(argv=None):
                    "the whole map)")
     g.add_argument("--frame-size", type=float, help="camera=frame: always use this width (world units); only the "
                    "kill location is measured")
-    g.add_argument("--realtime", action="store_true", help="experimental: hold the game to real time while "
-                   "recording (slower; try it if a clip's sound is choppy)")
     g.add_argument("--no-clean-start", action="store_true", help="don't reload a replay that already played "
                    "past a clip's start (with gameplay messages on, later kill messages would be recorded)")
     g.add_argument("--x", type=float, help="camera=position: view centre x (world units)")

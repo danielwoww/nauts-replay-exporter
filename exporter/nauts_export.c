@@ -39,8 +39,10 @@
  *     frame_min 2.4 / frame_max 3.2 / frame_margin 1.1   camera=frame: narrowest / widest automatic width
  *                                (world units; the follow view is 1.96; frame_max 0 = up to the whole map) / room
  *     frame_size 3               camera=frame with a fixed width: only the centre is measured (0 = fit, default)
+ *     fix_audio 1                fix the game's recorded sound: its mixer wraps around on loud sounds (crackle
+ *                                on explosions); soft limiter instead (default on, 0 = the game's own code)
  *     realtime 1                 hold the game to real time while recording (one video frame per 1/fps s);
- *                                experimental fix for choppy sound, off by default (renders as fast as possible)
+ *                                not needed for the sound (the recorder mixes per frame), kept for testing
  *     clean_start 1              with gameplay messages on: if the replay already played past a clip's start
  *                                (frame measurements, an earlier clip), reload it first - after a jump back,
  *                                messages of the later moments would stay on screen (0 = off)
@@ -169,6 +171,8 @@ typedef struct {
 static float g_frameMin = 2.4f, g_frameMargin = 1.1f;   /* frame_min / frame_margin directives */
 static float g_frameSize;                                 /* frame_size: fixed width for camera=frame (0 = fit) */
 static float g_frameMax = 3.2f;                           /* frame_max: widest automatic frame (0 = no limit) */
+static int   g_fixAudio = 1;                              /* fix_audio 0: the game's own (wrapping) sound conversion */
+static char  g_dumpAudio[MAX_PATH];                       /* diagnostic "dumpaudio <folder>": raw pipe writes */
 static int   g_realtime = 0;                              /* realtime 1: pace frames while recording */
 static int   g_cleanStart = 1;                            /* clean_start: reload rather than seek back (messages) */
 static float g_furthest;                                  /* furthest replay time played since the replay loaded */
@@ -259,6 +263,8 @@ static void apply_setting(Clip *c, const char *key, const char *v) {
     else if (!strcmp(key, "frame_max")) g_frameMax = (float)atof(v);
     else if (!strcmp(key, "clean_start")) g_cleanStart = atoi(v);
     else if (!strcmp(key, "realtime")) g_realtime = atoi(v);
+    else if (!strcmp(key, "dumpaudio")) snprintf(g_dumpAudio, MAX_PATH, "%s", v);
+    else if (!strcmp(key, "fix_audio")) g_fixAudio = atoi(v);
 }
 
 static BOOL load_job(void) {
@@ -1019,7 +1025,63 @@ static void pace_frame(int fps) {
    paces the recording (the encoder renders several frames per game-loop pass, so the frame hook can't). */
 static BOOL (WINAPI *g_realWriteFile)(HANDLE, LPCVOID, DWORD, LPDWORD, LPOVERLAPPED);
 static volatile LONG g_videoWrites;
+/* Recording mixer fix. The replay recorder mixes its sound in floating point and then converts each sample with
+   cvttss2si + a 16-bit store (0x70a4f0) - no clamping, so anything louder than full scale wraps around to the
+   opposite extreme (+33742 becomes -31794): harsh crackling on explosions and other loud sounds, also in the
+   game's own export. The DLL replaces that loop with a stereo peak limiter on the float values (instant gain
+   reduction to stay under full scale, ~50 ms recovery) instead of wrapping ("fix_audio 0" = the game's loop). */
+#define A_PCM_LOOP      0x70a4f0          /* cvttss2si ecx,[ebx+edx*4]; mov [edi+edx*2],cx; inc edx; cmp edx,esi; jl */
+#define A_PCM_LOOP_END  0x70a4fe
+static volatile LONG g_audioPeaks;           /* sample pairs that were beyond full scale (limited) */
+static float g_limGain = 1.0f;               /* limiter gain, carried across buffers */
+/* Stereo peak limiter: when a sample pair would go over the ceiling, the gain drops right away to fit it,
+   then recovers over ~50 ms - loud sounds get briefly quieter instead of distorted. */
+static void __cdecl convert_samples(const float *src, short *dst, int n) {
+    const float ceiling = 31000.0f, release = 1.0f / (0.05f * 44100.0f);
+    float g = g_limGain;
+    for (int i = 0; i + 1 < n; i += 2) {
+        float l = src[i], r = src[i + 1], pk = l < 0 ? -l : l, pr = r < 0 ? -r : r;
+        if (pr > pk) pk = pr;
+        if (pk * g > ceiling) { g = ceiling / pk; if (pk > 32767.0f) g_audioPeaks++; }
+        l *= g; r *= g;
+        dst[i] = (short)(l > 32767.0f ? 32767 : l < -32768.0f ? -32768 : l);
+        dst[i + 1] = (short)(r > 32767.0f ? 32767 : r < -32768.0f ? -32768 : r);
+        g += (1.0f - g) * release;
+        if (g > 1.0f) g = 1.0f;
+    }
+    if (n & 1) dst[n - 1] = (short)(src[n - 1] * g);
+    g_limGain = g;
+}
+static uintptr_t g_pcmLoopEnd;
+__declspec(naked) static void pcm_loop_detour(void) {
+    __asm {
+        pushad
+        push esi                /* count */
+        push edi                /* 16-bit output */
+        push ebx                /* float input */
+        call convert_samples
+        add esp, 12
+        popad
+        mov edx, esi            /* as if the loop ran to the end */
+        jmp [g_pcmLoopEnd]
+    }
+}
+static void patch_pcm_loop(void) {
+    static const unsigned char expect[] = {0xF3, 0x0F, 0x2C, 0x0C, 0x93, 0x66, 0x89, 0x0C, 0x57, 0x42, 0x3B, 0xD6, 0x7C, 0xF2};
+    if (memcmp((void *)VA(A_PCM_LOOP), expect, sizeof expect)) { xlog("unexpected code at the recording mixer - sound not fixed"); return; }
+    g_pcmLoopEnd = VA(A_PCM_LOOP_END);
+    unsigned char jmp[14]; memset(jmp, 0x90, sizeof jmp);
+    jmp[0] = 0xE9; *(int *)(jmp + 1) = (int)((uintptr_t)pcm_loop_detour - (VA(A_PCM_LOOP) + 5));
+    patch_bytes(VA(A_PCM_LOOP), jmp, sizeof jmp);
+    xlog("recording mixer: peak limiter instead of 16-bit wrap-around");
+}
+
 static BOOL WINAPI paced_WriteFile(HANDLE h, LPCVOID buf, DWORD n, LPDWORD written, LPOVERLAPPED ov) {
+    BOOL audio = g_state == S_WAIT_ENC && n < 640 * 360 * 4 && n >= 256 && (n & 3) == 0 && GetFileType(h) == FILE_TYPE_PIPE;
+    if (audio && g_dumpAudio[0]) {
+        char path[MAX_PATH]; snprintf(path, MAX_PATH, "%s/pipe_%p.raw", g_dumpAudio, h);
+        FILE *f = fopen(path, "ab"); if (f) { fwrite(buf, 1, n, f); fclose(f); }
+    }
     if (n >= 640 * 360 * 4 && g_state == S_WAIT_ENC && g_clips) {
         InterlockedIncrement(&g_videoWrites);
         if (g_realtime) pace_frame(atoi(g_clips[g_cur].fps));
@@ -1152,7 +1214,7 @@ static void on_frame(void) {
         char prev[MAX_PATH];
         newest_output(g_loadedFolder, prev, &g_prevTime);
         start_export(&g_clips[g_cur]);
-        g_encFrames0 = g_frames; g_videoWrites = 0;
+        g_encFrames0 = g_frames; g_videoWrites = 0; g_audioPeaks = 0; g_limGain = 1.0f;
         enter(S_WAIT_ENC);
         break;
     }
@@ -1162,8 +1224,8 @@ static void on_frame(void) {
         char out[MAX_PATH]; FILETIME t;
         newest_output(g_loadedFolder, out, &t);
         if (out[0] && CompareFileTime(&t, &g_prevTime) > 0 && !temp_files_exist(g_loadedFolder) && elapsed() > 4000) {
-            xlog("clip %s done -> %s (%lu ms, %lu game-loop frames, %ld video frames)", g_clips[g_cur].id, out, elapsed(),
-                 g_frames - g_encFrames0, g_videoWrites);
+            xlog("clip %s done -> %s (%lu ms, %lu game-loop frames, %ld video frames, %ld too-loud samples limited)",
+                 g_clips[g_cur].id, out, elapsed(), g_frames - g_encFrames0, g_videoWrites, g_audioPeaks);
             if (g_clips[g_cur].start + g_clips[g_cur].dur > g_furthest) g_furthest = (float)(g_clips[g_cur].start + g_clips[g_cur].dur);
             result("done %s %s", g_clips[g_cur].id, out);
             g_cur++;
@@ -1304,6 +1366,7 @@ static void activate(void) {
     apply_mute(FALSE);
     static const unsigned char ret[] = {0xC3};                /* export runs never write the save game, */
     patch_bytes(VA(A_SAVEGAME_SAVE), ret, 1);                 /* so parallel instances can't corrupt it */
+    if (g_fixAudio) patch_pcm_loop();
     static const unsigned char ret4[] = {0xC2, 0x04, 0x00};   /* never show the "recording finished" popup: */
     patch_bytes(VA(A_ENCODING_DONE_POPUP), ret4, 3);          /* it would be recorded into the next clip    */
     {   static const unsigned char entryPrologue[] = {0x55, 0x8b, 0xec, 0x56, 0x8b, 0x75, 0x08};

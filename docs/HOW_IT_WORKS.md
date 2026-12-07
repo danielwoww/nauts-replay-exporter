@@ -98,6 +98,12 @@ Window and connection:
   20) and then closes the popup the same way as without Steam. The game's own sockets aren't involved (it
   connects through the Steam client), so `-nautsnoservers` simulates the case by making both writes store 0.
   Tested: without the wait the popup was in 26/26 sampled frames, with it in 0/26 (job and server mode).
+* **Sound fix (`fix_audio 1`, default)** — the replay recorder mixes the sound of each video frame itself in
+  floating point and then converts it with `cvttss2si` + a 16-bit store (`0x70a4f0`), without clamping: loud
+  moments (explosions) wrap around from full positive to full negative, which sounds like harsh crackling - in
+  the game's own export too (measured: 423 wrap-arounds in 9 s of a fight). The DLL replaces that loop with a
+  stereo peak limiter on the float values (instant gain reduction to stay at 31000, ~50 ms recovery): 0
+  wrap-arounds, nothing at full scale. The raw PCM can be dumped with the job line `dumpaudio <folder>`.
 * **Mute (`mute 1` / `-nautsmute`)** — the game renders the video's sound itself and pipes the PCM to ffmpeg,
   so it doesn't depend on what the speakers play. The DLL mutes the process's audio session on every playback
   device (Core Audio `ISimpleAudioVolume::SetMute`, the per-app switch in the Windows volume mixer) from a

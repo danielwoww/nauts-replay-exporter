@@ -1,86 +1,89 @@
-# nauts-replay-exporter
+# Nauts Replay Exporter
 
-Export clips from **Awesomenauts** replays from the command line — no clicking through the replay
-viewer. It uses the game's *own* replay renderer and video encoder, so the output looks exactly like the
-in-game "Export replay to video file" feature, but it is scriptable, runs in the background and can do
-hundreds of clips unattended (or several at once).
+Turn **Awesomenauts** replays into video clips automatically. The exporter uses the game's own replay
+renderer and video encoder, so the videos look exactly like the in-game *Export replay to video file*
+feature. The difference is that you pick moments (multikills, kills, close calls …) from a list and export
+hundreds of them unattended, instead of clicking through the replay viewer for each one.
 
 > **Not a programmer?** Download **`Nauts Replay Exporter.exe`** from the
-> [Releases page](https://github.com/danielwoww/nauts-replay-exporter/releases), double-click it and follow
-> the **[step-by-step guide with screenshots](docs/GUIDE.md)**. No Python or command line needed.
+> [Releases page](https://github.com/danielwoww/nauts-replay-exporter/releases) and follow the
+> **[step-by-step guide](docs/GUIDE.md)**. No Python or command line needed.
+
+![The Moments tab](docs/screenshots/moments.png)
+
+## Features
+
+* **Find moments** in your replays: multikills, kills, deaths, first bloods, killing sprees, and close calls
+  (kills that took just enough damage, kills at low HP, skillshot kills), read from the replay data.
+* **Every export option** of the game: camera, fps, resolution, encoder, and all eight HUD checkboxes
+  (minimap, chat, top bar, kill messages, music …).
+* **Cameras:** follow a player, the game's automatic director, a fixed position, the whole map, or `frame`:
+  a still camera fitted around the fight automatically.
+* **Slow motion and fast forward:** record at 0.125× to 8× playback speed.
+* **Fast:** the game encodes straight to H.264 on an NVIDIA GPU, several game instances can export side by
+  side, and an export server keeps them running between batches.
+* **Runs in the background:** your mouse and keyboard are never used, the game window can be small,
+  hidden or muted (the videos keep their sound), and Steam doesn't have to be running.
+* **Old replays:** replays from game version 4.7.2 and newer play on the current game, unchanged.
+* **Desktop app** with an installer, or a command-line tool and Python library for scripting.
+
+## Requirements
+
+* Windows 10 or 11.
+* Awesomenauts from Steam, current version (build 423, "Version 5.0.1a"). Replays of versions 4.7.2 (412) and
+  5.0 (414–423) can be exported.
+* About 2 GB of free RAM per game instance that exports.
+
+## Quick start (command line)
+
+The [app](docs/GUIDE.md) needs none of this. From a clone of this repository, with Python 3.10+:
 
 ```text
+python -m nautsexport status                       # finds the game, shows what is installed
+python -m nautsexport ffmpeg download              # gives the game a modern ffmpeg (MP4 output)
 python -m nautsexport find multikills --character ayla -o clips.json
-python -m nautsexport export clips.json --workers 2 --no-topbar --no-music
+python -m nautsexport export clips.json -o clips --mute-game
 ```
 
-* **Headless-ish & automatic** – a tiny proxy DLL inside the game loads replays by ID, selects the
-  player to follow, fills in the export options and starts the encoder, all by calling the game's own
-  functions. The game window can sit behind other windows; your mouse and keyboard are never touched.
-* **Every export option** – camera (follow a player / automatic / red / blue / fixed position /
-  whole-map overview), start time, duration, fps, resolution, encoder quality and all eight checkboxes.
-* **Fixed-camera "stills"** – frame the entire map (or any area) at a kill moment and get a video + PNG, or let
-  `--camera frame` measure where the players are and fit a still camera around the fight automatically.
-* **Find the moments** – Python library that reads replay metadata and kill feeds: multikills, kills,
-  deaths, first bloods, killing sprees, per-character stats … and a **close-call analysis** that reads the
-  recorded health/damage data in replays: just-enough kills, low-HP kills, skillshot kills (exact times).
-* **Old replays too** – 4.7.2 (version 412) replays play on the current game, no conversion needed.
-* **Fast** – the game encodes straight to H.264 on the GPU (NVENC), runs 2–3 instances side by side, and
-  an export server keeps instances running so there is no start-up per batch.
-* **Slow motion / fast forward** – record at 0.125×–8× playback speed.
-* **Quiet and Steam-optional** – mute the game while it exports (the videos keep their sound); no Steam,
-  or Steam that can't reach its servers, is handled by the game's own offline mode.
-* **Desktop app** – a GUI with real character names, a setup window and a one-file installer.
-
-> ⚠️ Works with the current Steam build of Awesomenauts (**build 423, "Version 5.0.1a"**), and exports
-> replays of versions 412 (4.7.2) and 414–423 — see [docs/OLD_REPLAYS.md](docs/OLD_REPLAYS.md). Steam doesn't
-> have to be running (offline mode). It is an unofficial modification for personal use; it never touches online play.
+`export` installs the exporter into the game folder, starts the game, exports every clip and quits. The
+exporter DLL comes from the [releases](https://github.com/danielwoww/nauts-replay-exporter/releases)
+(`xinput1_3.dll`, put it in `exporter\`) or is built with `exporter\build.bat`; see
+[docs/INSTALL.md](docs/INSTALL.md).
 
 ## Documentation
 
 | | |
 |---|---|
-| [docs/GUIDE.md](docs/GUIDE.md) | **start here if you're not a programmer**: install the app, set it up, export (with screenshots) |
-| [docs/INSTALL.md](docs/INSTALL.md) | requirements, building the DLL, installing/uninstalling, ffmpeg |
-| [docs/USAGE.md](docs/USAGE.md) | CLI reference, clip-list format, job-file format, Python API, examples |
-| [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md) | replay files, the in-game encoder, what the DLL does step by step |
-| [docs/FFMPEG.md](docs/FFMPEG.md) | how the game uses ffmpeg, replacing it, x264 / NVENC / custom encoder flags |
-| [docs/MODIFYING.md](docs/MODIFYING.md) | code tour, game addresses, adding features, porting to another game build |
-| [docs/REVERSE_ENGINEERING.md](docs/REVERSE_ENGINEERING.md) | how the replay viewer and encoder were reverse engineered |
-| [docs/OLD_REPLAYS.md](docs/OLD_REPLAYS.md) | how 4.7.2 (version 412) replays are made to play on the current game |
-| [docs/FEATURE_IDEAS.md](docs/FEATURE_IDEAS.md) | ideas for what to add next |
-
-## Quick start
-
-1. Install Python 3.10+, and (to build the DLL) Visual Studio 2022 with the C++ workload.
-2. Build the DLL: `exporter\build.bat` (or download `xinput1_3.dll` from the releases page into `exporter\`).
-3. `python -m nautsexport status` — checks the game folder (`--game-dir` / `NAUTS_GAME_DIR` if it isn't the default Steam path).
-4. `python -m nautsexport ffmpeg install` — gives the game a modern ffmpeg (needed for the default NVENC/x264 output).
-5. Find and export:
-   ```text
-   python -m nautsexport find multikills --player YourName --character ayla -o clips.json
-   python -m nautsexport export clips.json -o clips
-   ```
-   The game starts, exports every clip and quits. With the default `--quality nvenc` the game writes H.264
-   MP4 directly on an NVIDIA GPU (no NVIDIA GPU: `--quality x264-high` or `--quality mpeg-high`).
-6. Many batches? `python -m nautsexport server start --count 2`, then `export ... --server`.
-7. Prefer a window? `python gui\nauts_gui.py` (or the packaged app, see [docs/GUIDE.md](docs/GUIDE.md)) — search
-   replays and moments (multikills, kills, deaths, first bloods, sprees, close calls), set every export option
-   and mass-export (see [gui/README.md](gui/README.md)).
-8. Build the one-file app yourself: `python -m pip install pyinstaller`, then `python installer\build_app.py`
-   → `dist\Nauts Replay Exporter.exe`.
-8. Run the game windowed or hidden while it exports: `--window 960x540 --hidden`.
-
-To remove everything from the game folder: `python -m nautsexport uninstall` and `python -m nautsexport ffmpeg remove`.
+| [GUIDE](docs/GUIDE.md) | the desktop app, step by step with screenshots: **start here** |
+| [INSTALL](docs/INSTALL.md) | running from source, building the DLL and the app, installing and removing |
+| [USAGE](docs/USAGE.md) | command-line reference, clip lists, job files, Python API |
+| [HOW_IT_WORKS](docs/HOW_IT_WORKS.md) | replays, the in-game encoder, and what the exporter changes in the game |
+| [FFMPEG](docs/FFMPEG.md) | how the game uses ffmpeg, encoders and custom encoder flags |
+| [OLD_REPLAYS](docs/OLD_REPLAYS.md) | how 4.7.2 replays are made to play on the current game |
+| [Close calls](analysis/closecall/README.md) | how close calls are read from the recorded replay data |
+| [GUI internals](gui/README.md) | how the desktop app is put together, its tests |
+| [MODIFYING](docs/MODIFYING.md) | code tour, game addresses, adding features, porting to another build |
+| [REVERSE_ENGINEERING](docs/REVERSE_ENGINEERING.md) | how the replay viewer and encoder were reverse engineered ([toolkit](re/README.md)) |
+| [FEATURE_IDEAS](docs/FEATURE_IDEAS.md) | ideas for what to add next |
 
 ## Repository layout
 
 ```text
-exporter/       the in-game part: nauts_export.c -> xinput1_3.dll (proxy, 32-bit)
-nautsexport/    Python package + CLI (replay parsing, kill-feed events, clip finders, job runner)
-examples/       scripts: multikills, overview stills, deaths, first bloods, full matches, stats ...
-analysis/       close-call analysis from recorded replay data (health tracks, damage numbers, animations)
-gui/            desktop app (tkinter): search replays and moments, all export settings, mass export
-re/             the reverse-engineering toolkit (Ghidra scripts, Frida scripts, small PE/minidump tools)
-docs/           documentation
+exporter/     the in-game part: nauts_export.c -> xinput1_3.dll (32-bit proxy DLL)
+nautsexport/  Python package and command-line tool: replay parsing, moment finders, job runner
+gui/          desktop app (tkinter)
+installer/    builds the one-file app (PyInstaller)
+analysis/     close-call analysis of the recorded replay data
+examples/     example scripts
+re/           reverse-engineering toolkit (Ghidra, Frida and small PE tools)
+docs/         documentation
 ```
+
+## Disclaimer
+
+This is an unofficial fan project. It is not affiliated with or endorsed by Ronimo Games, the makers of
+Awesomenauts. It contains no game files: it works with your own installed copy of the game.
+
+The exporter changes the game only in memory and only when it is started for an export; normal play,
+including online play, is untouched. Your replays and save game are never modified. Use it at your own
+risk.

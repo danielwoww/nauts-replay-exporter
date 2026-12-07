@@ -1,10 +1,10 @@
-# Old (4.7.2 / version 412) replays
+# Old replays (4.7.2, version 412)
 
 The current game (build 423) refuses replays recorded by build 412 ("Version 4.7.2"): loading one fills
-the log with `ERROR in BitInStream: bit position out of buffer bounds` and crashes. The exporter now plays
-them anyway — **no conversion, no changes to your replay files**.
+the log with `ERROR in BitInStream: bit position out of buffer bounds` and crashes. The exporter plays them
+anyway: **no conversion, no changes to your replay files**.
 
-## Why they didn't play
+## Why they don't play
 
 Found by diffing the replay readers of both executables instruction by instruction:
 
@@ -15,7 +15,7 @@ Found by diffing the replay readers of both executables instruction by instructi
   appears in every `.b` chunk header and in every player record, so with the wrong width everything after
   it is misread.
 * Build 423 still ships the old data (`Data\Versions\*_412.dat`) and selects it from `version="412"` in
-  `Replays.info` — keep the version as it is.
+  `Replays.info`, so the version must stay as it is.
 * The "Corrupt ReplaySummary" lines in the log are only a hash mismatch in the replay index (the 412
   entries lack `enableSpawnGate`); they don't stop the exporter from loading a replay by ID.
 
@@ -29,21 +29,23 @@ the format version changes, so it is set for every replay. Verified: a 2021 repl
 exported in one game session, no bitstream errors, correct players and kill feed.
 
 ```text
-python -m nautsexport find multikills --character ayla -o clips.json    # now includes 412 replays
+python -m nautsexport find multikills --character ayla -o clips.json    # includes 4.7.2 replays
 python -m nautsexport export clips.json
 ```
 
 ## Caveats
 
+* Some sounds of 4.7.2 replays render as noise in the current game; the exporter silences them
+  ([Sound](HOW_IT_WORKS.md#sound)).
 * Replays on Steam Workshop maps (`mapModId` ≠ 0 in `Replays.info`, e.g. the brawl map *brawlEscort*) make
   the game wait forever for a download; `iter_replays()` skips them.
 * Versions older than 412 (e.g. 317 / 3.2.8) are not supported.
 
 ## Converting the files instead (research tools)
 
-`re/replay412/` contains a converter that rewrites 412 replays into the 64-bit layout so the *unmodified*
+[`re/replay412/`](../re/replay412/README.md) contains a converter that rewrites 412 replays into the 64-bit layout so the *unmodified*
 game can play them (`convert_replay.py`; it needs the bit positions of the id fields, extracted by running
 the game's own chunk parser in a game instance: `extract_offsets.py` + `frida/extract.js`), and
 `nauthash.py`, which reproduces the `Replays.info` summary hash (SHA-1 of the printed `<Replay>` element +
-profile id, shuffled by a multiply-with-carry generator). With the DLL switch above, conversion is not
-needed for exporting; it is kept for reference and for playing old replays without the exporter.
+profile id, shuffled by a multiply-with-carry generator). The exporter doesn't need them; they are kept for
+reference and for playing old replays in the unmodified game.

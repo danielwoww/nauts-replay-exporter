@@ -144,12 +144,12 @@ class CoreTests(unittest.TestCase):
             self.assertEqual(C.load_preset("my preset", Path(d)), s)
 
     def test_process_matcher(self):
-        jobs = Path(r"C:\dev\nauts-re\gui_test_out\_jobs")   # matched against the fake command lines below
+        jobs = Path(r"C:\dev\work\gui_test_out\_jobs")   # matched against the fake command lines below
         exe = '"C:\\Program Files (x86)\\Steam\\steamapps\\common\\Awesomenauts\\Awesomenauts.exe"'
-        procs = [(1, f"{exe} -nautsjob C:\\dev\\nauts-re\\speed\\v412out\\_jobs\\job_1_0.txt"),
-                 (2, f"{exe} -nautsjob c:\\DEV\\nauts-re\\gui_test_out\\_jobs\\job_2_0.txt"),
+        procs = [(1, f"{exe} -nautsjob C:\\dev\\work\\speed\\v412out\\_jobs\\job_1_0.txt"),
+                 (2, f"{exe} -nautsjob c:\\DEV\\work\\gui_test_out\\_jobs\\job_2_0.txt"),
                  (3, f"{exe} -nautsserver C:\\x\\gui_test_out\\_jobs\\queue_0"),
-                 (4, f"{exe} -nautsjob C:\\dev\\nauts-re\\gui_test_out\\_jobs2\\job.txt"),
+                 (4, f"{exe} -nautsjob C:\\dev\\work\\gui_test_out\\_jobs2\\job.txt"),
                  (5, "")]
         self.assertEqual(C.matching_pids(procs, jobs), [2])
         # live processes: whatever runs right now must not match a folder nobody uses

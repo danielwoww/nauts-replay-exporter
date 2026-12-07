@@ -1,72 +1,105 @@
-# Installing
+# Installing from source
 
-> **Just want to use it?** Download `Nauts Replay Exporter.exe` from the releases page and follow
-> [GUIDE.md](GUIDE.md): the app installs itself, finds the game, installs the exporter and fetches ffmpeg
-> with a few clicks. The rest of this page is the developer install (Python, building the DLL).
+> **Just want to use it?** Download `Nauts Replay Exporter.exe` from the
+> [Releases page](https://github.com/danielwoww/nauts-replay-exporter/releases) and follow
+> [GUIDE.md](GUIDE.md). This page is for running the command-line tool, the library or the GUI from a
+> clone of the repository.
 
 ## Requirements
 
-* Windows, Awesomenauts from Steam (build 423 — the current "Version 5.0.1a"). Steam doesn't have to be
-  running: without it the DLL closes the game's "Connecting to Steam" popup the way its "Play offline"
-  button does, so the popup isn't recorded (set `NAUTS_REQUIRE_STEAM=1` to refuse to export without Steam).
-* Python 3.10 or newer (only the standard library is needed).
-* To build the DLL yourself: Visual Studio 2022 (Community is fine) with **Desktop development with C++**
-  (the x86 toolchain is included). Or use a prebuilt `xinput1_3.dll` from the GitHub releases.
-* For MP4 conversion: `ffmpeg` on PATH (any recent "full" build, e.g. `winget install Gyan.FFmpeg`).
-  NVENC conversion needs an NVIDIA GPU; use `--convert x264` otherwise.
-* RAM: one game instance uses about 1.8 GB. Plan ~2 GB per parallel worker.
+* Windows, and Awesomenauts from Steam (build 423, "Version 5.0.1a").
+* Python 3.10 or newer. The exporter, the command-line tool and the GUI only need the standard library.
+  Optional extras:
+  * `frida`: reading replays for the close-call analysis ([analysis/closecall](../analysis/closecall/README.md));
+  * `pyinstaller`: building the one-file app;
+  * `pillow`: regenerating the guide's screenshots.
+* The exporter DLL: download `xinput1_3.dll` from the releases into `exporter\`, or build it (below).
+* About 2 GB of free RAM per game instance that exports.
 
-## 1. Build the exporter DLL
+Steam doesn't have to be running; see [Steam and offline mode](HOW_IT_WORKS.md#steam-and-offline-mode).
+
+## 1. Build the exporter DLL (optional)
+
+Needs Visual Studio 2022 (Community is fine) with **Desktop development with C++**.
 
 ```text
 exporter\build.bat
 ```
 
 This compiles `exporter\nauts_export.c` with the 32-bit MSVC compiler into `exporter\xinput1_3.dll`
-(the game is a 32-bit program). `build.bat` assumes Visual Studio 2022 Community in the default location;
-edit the `vcvarsall.bat` path in it for other editions.
+(the game is a 32-bit program). `build.bat` expects Visual Studio 2022 Community in its default location;
+for other editions, edit the `vcvarsall.bat` path in it.
 
-## 2. Point the tool at the game
+## 2. Find the game
 
-The game folder is found automatically in the default Steam folder and in every other Steam library folder
-(`steamapps\libraryfolders.vdf`). Otherwise pass
-`--game-dir "D:\Games\Awesomenauts"` to every command or set the environment variable `NAUTS_GAME_DIR`.
+The game folder is found automatically in the default Steam folder and in every other Steam library
+(`steamapps\libraryfolders.vdf`). Otherwise pass `--game-dir "D:\Games\Awesomenauts"` to every command or set
+the environment variable `NAUTS_GAME_DIR`. Check with:
 
 ```text
 python -m nautsexport status
 ```
 
-## 3. Install the DLL into the game
+## 3. Install the exporter into the game
 
-`export` installs it automatically; to do it by hand:
+`export` does this automatically; by hand:
 
 ```text
 python -m nautsexport install
 ```
 
-What this does: the game's own `xinput1_3.dll` (the Xbox controller library it ships with) is renamed to
-`xinput1_3_orig.dll`, and the exporter is copied in as `xinput1_3.dll`. The exporter forwards every
-XInput function to the original, so controllers keep working. **Unless the game is started with
-`-nautsjob <file>` the exporter does nothing at all** — normal play (including online) is untouched.
+The game's own `xinput1_3.dll` (the Xbox controller library it ships with) is renamed to
+`xinput1_3_orig.dll`, and the exporter is copied in as `xinput1_3.dll`. The exporter forwards every XInput
+call to the original, so controllers keep working. Unless the game is started with `-nautsjob` or
+`-nautsserver`, the exporter does nothing at all.
 
-Uninstall: `python -m nautsexport uninstall` (or: delete `xinput1_3.dll`, rename `xinput1_3_orig.dll`
-back; or let Steam "Verify integrity of game files").
+## 4. Give the game a modern ffmpeg
 
-## 4. ffmpeg for the in-game encoder (recommended)
-
-The game ships a 2015 ffmpeg that can only write MPEG-1. Give it a modern one:
+The game ships a 2015 ffmpeg that can only write MPEG-1. Install a modern one for MP4 output (the default
+`nvenc` quality and the x264 options):
 
 ```text
-python -m nautsexport ffmpeg install            # uses the ffmpeg on PATH, or --ffmpeg C:\path\ffmpeg.exe
-python -m nautsexport ffmpeg download           # or download the gyan.dev essentials build (~100 MB)
+python -m nautsexport ffmpeg download     # the gyan.dev "essentials" build, ~100 MB
+python -m nautsexport ffmpeg install      # or copy the ffmpeg on PATH (or --ffmpeg C:\path\ffmpeg.exe)
 ```
 
-This enables the x264 encoder options and the "custom" encoder. Details in [FFMPEG.md](FFMPEG.md).
+Details in [FFMPEG.md](FFMPEG.md).
 
-## Notes and safety
+## Running the GUI from source
 
-* Export runs disable the game's save-game writing (so parallel instances can't corrupt your profile).
-* Export runs bypass the game's "already running" check so several instances can run; don't play the
-  game while a big export is running if your PC is short on RAM.
-* The tool only reads `Data\Replays`; your replays are never modified.
-* Output from the game lands in `Data\ReplayEncoder` first and is moved/converted to your output folder.
+```text
+python gui\nauts_gui.py
+```
+
+## Building the one-file app
+
+```text
+python -m pip install pyinstaller
+python installer\build_app.py
+```
+
+The result is `dist\Nauts Replay Exporter.exe`: the GUI, the package, the exporter DLL and the close-call
+script in one file (without frida). See [gui/README.md](../gui/README.md#packaged-app) for what it does
+when started.
+
+## Removing everything
+
+```text
+python -m nautsexport uninstall           # puts the game's own xinput1_3.dll back
+python -m nautsexport ffmpeg remove       # removes the ffmpeg the tool installed
+```
+
+Or let Steam *Verify integrity of game files*. The installed app is removed from Windows **Settings > Apps
+> Installed apps**; that also takes the exporter out of the game folder, but leaves the ffmpeg it installed
+and the data folders below.
+
+## What the tool changes on your PC
+
+* **Game folder:** `xinput1_3.dll` / `xinput1_3_orig.dll` and `Data\ReplayEncoder\ffmpeg-gpl\`. Videos
+  are written to `Data\ReplayEncoder` first and then moved to your output folder.
+* **Never changed:** your replays (`Data\Replays` is only read), the replay index, `Config.txt` and the save
+  game. Export runs switch off the game's save-game writing, so parallel instances can't damage your profile.
+* **`%LOCALAPPDATA%\nautsexport\`:** export-server queues, close-call records, the cached game icon.
+* **`%APPDATA%\nautsexport\`:** GUI presets and last-used settings.
+* **The app** installs to `%LOCALAPPDATA%\Programs\Nauts Replay Exporter` with Start-menu and desktop
+  shortcuts and an *Installed apps* entry (no administrator rights).

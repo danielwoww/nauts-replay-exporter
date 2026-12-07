@@ -3,25 +3,31 @@
 ## Code tour
 
 ```text
-exporter/nauts_export.c   the DLL (single C file, ~600 lines)
+exporter/nauts_export.c   the DLL (one C file)
   EXPORT forwarders       #pragma comment(linker, "/export:...") -> xinput1_3_orig.dll
   enum A_*                game addresses (VAs at the exe's preferred base 0x400000; VA() adds the ASLR delta)
   EXPECT[]                first bytes of each used function = build check
-  load_job()              job-file parser (defaults + clip lines with key=value overrides)
-  hook5()/patch_bytes()   5-byte jmp hooks on "push ebp; mov ebp,esp; push -1" prologues, in-memory patches
-  frame_detour            per-frame callback on the game-logic thread (saves SSE registers - see below)
-  on_frame()              the job state machine: WAIT_MENU -> LOAD -> WAIT_HUD -> SETTLE -> FOLLOW -> EXPORT -> WAIT_ENC -> NEXT
-                          (-> DONE -> QUIT, or in server mode DONE -> IDLE, which polls the queue folder)
-  start_export()          builds ExportOptions + applier and calls applyOptions
-nautsexport/replays.py    Replays.info / Chatlog.info parsing
+  load_job()              job-file parser (settings + clip lines with key=value overrides)
+  hook5()/hookN()         jmp hooks on function prologues; patch_bytes() for other in-memory patches
+  frame_detour            per-frame callback on the game-logic thread (saves the SSE registers, see below)
+  on_frame()              the job state machine:
+                            WAIT_MENU -> (OFFLINE_WAIT -> OFFLINE -> OFFLINE_SETTLE) -> LOAD -> WAIT_HUD
+                            -> SETTLE -> FOLLOW -> (FRAME) -> EXPORT -> WAIT_ENC -> NEXT
+                            -> DONE -> QUIT, or in server mode DONE -> IDLE (polls the queue folder)
+  start_export()          builds the export options + applier and calls applyOptions
+  frame_step()/frame_box() camera=frame measurements and the fitted camera
+  convert_samples()       the sound limiter; sanitize_sources() silences broken sounds
+  mute thread             Core Audio per-app mute, unmute on exit / after a crash
+nautsexport/replays.py    Replays.info / Chatlog.info parsing, character and map names
 nautsexport/events.py     kills, deaths, multikills, announcements from the kill feed
-nautsexport/finders.py    clip builders (multikills, kills/deaths, overview stills, full match)
+nautsexport/finders.py    clip builders (multikills, kills/deaths, overview stills, full match, close calls)
 nautsexport/jobs.py       job files, parallel workers, result collection, ffmpeg conversion
 nautsexport/server.py     export servers: start/stop/status, queue folders
-analysis/closecall/       close-call extraction (game's block parser via Frida) + classification
-gui/                      tkinter app (core.py = logic without tkinter, nauts_gui.py = UI, tests/)
-nautsexport/game.py       paths, DLL install, ffmpeg-gpl management
+nautsexport/game.py       game folder, DLL install, ffmpeg management
 nautsexport/cli.py        argparse front end
+analysis/closecall/       close-call extraction (the game's block parser via Frida) and classification
+gui/                      tkinter app (see gui/README.md)
+installer/build_app.py    PyInstaller build of the one-file app
 ```
 
 Build after any change to the C file: `exporter\build.bat`, then `python -m nautsexport install` (the
@@ -88,7 +94,7 @@ Export options struct (0x58 bytes, `ExportOptions` in the C file):
 Camera director (applier[1]): +0x24 active controller, +0x28 camera object (x at +4, y at +8, zoom at
 +0x20), +0x30 default zoom, +0x40 mode (0 auto, 2 follow, 3 free).
 
-## Pitfalls we hit (keep these in mind)
+## Pitfalls
 
 * **SSE registers**: the per-frame function takes a float in `xmm1`. A hook that doesn't preserve
   xmm0–xmm7 causes an integer divide-by-zero a few frames later.
@@ -106,9 +112,9 @@ Camera director (applier[1]): +0x24 active controller, +0x28 camera object (x at
   `start_export()` or the state machine, add it to `job_text()` / `Clip` in `jobs.py` and to the CLI.
 * New finder → a function in `finders.py` that returns `Clip`s (see `kill_clips`).
 * Reading more game state → see [REVERSE_ENGINEERING.md](REVERSE_ENGINEERING.md) for the toolkit; add a
-  `probe` mode log line first, then use it.
+  log line first (the `probe 1` job directive logs camera values), then use it.
 
-## Porting to another game build (e.g. 4.7.2 / build 412)
+## Porting to another game build
 
 1. Analyse that exe with Ghidra (`re/ghidra`, see REVERSE_ENGINEERING.md).
 2. Find every address in the table again — the log strings are the same in all builds, so

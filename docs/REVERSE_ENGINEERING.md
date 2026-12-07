@@ -19,12 +19,12 @@ game's own functions", including the dead ends. Addresses are for build 423 at i
 * `Data\Replays\Replay_*\` contains `.b/.c` bit-packed simulation blocks, `Replays.info` and
   `Chatlog.info`. No video, no images → the game must re-simulate to render, so the exporter has to run
   inside the game. (An old community parser, thomaswp/AwesomeReplays, decodes movement paths from the
-  older `.blockData` format — not enough to render anything.)
+  older `.blockData` format, which is not enough to render anything.)
 * `Chatlog.info` holds the kill feed with times; comparing an exported video with the feed showed that
-  feed time == replay time (kill at 1:54 in the feed is at 1:54 in the replay).
+  feed time equals replay time (kill at 1:54 in the feed is at 1:54 in the replay).
 * The local player's own multikills are not announced in the feed; other players' are. 1,700+ announced
   multikills gave the window: kills ≤ 5 s apart.
-* Two installs were needed historically because replays only play in the build that recorded them.
+* Replays only play in the build that recorded them (old builds: see [OLD_REPLAYS.md](OLD_REPLAYS.md)).
 
 ## 2. Strings tell you where to look
 
@@ -106,7 +106,7 @@ strings plus their callers; `DumpFuncs.py` decompiles any list of addresses on d
 * The game logic, menus and replay viewer run on a pthread "game thread", not the window thread. The
   first frame hook (`0x950fd0`) fired once — it is the loop itself; its per-iteration call `0x94fe80` is
   the real per-frame function.
-* That function receives a float in `xmm1`. The hook saved general registers only, and my C code clobbered
+* That function receives a float in `xmm1`. The first hook saved only the general registers, and the C code clobbered
   xmm1 → integer divide by zero in `0x8483a0` a moment later (diagnosed from the game's minidump). The hook
   now saves xmm0–xmm7.
 * The browser object exists before the menu is usable; calling too early was silently ignored. Waiting
@@ -141,6 +141,31 @@ check is `OpenMutexW(L"Awesomenauts")` at `0x8630a0`. The DLL fakes "not found" 
 instances share one Steam Cloud save file, `SaveGameManager::save` (`0xa9eb80`, found via
 `"SaveGameManager: Saving!"`) is disabled in export mode; the save file's hash was verified unchanged after
 a parallel run.
+
+## 13. Offline mode: the dead ends
+
+Without Steam, the game's "Connecting to Steam" popup would be recorded into every video. What did **not**
+work:
+
+* there is no command-line or `Config.txt` switch for offline mode;
+* the menu action `Switch_To_Offline` (`0x60bc40`, the *Play offline* button's action) doesn't close the
+  popup. Calling it also crashed at first: it is `ret 8`, with two stack arguments it ignores;
+* forcing the "Network" menu variables or the Steam network object's fields doesn't close it either;
+* synthetic SDL input doesn't reach the menu;
+* blocking the game's sockets doesn't simulate "Steam can't reach its servers": the game connects through the
+  Steam client, so `-nautsnoservers` patches the two writes of the "connected" flag instead.
+
+What works is running the menu script's own action entry, `Assign_Variable main.connectingAtStart = false`,
+found by hooking the menu's action-entry `execute` (`0x6da7b0`) and searching the entry pool next to an
+executed entry of the main menu ([HOW_IT_WORKS.md](HOW_IT_WORKS.md#steam-and-offline-mode)).
+
+## 14. The crackling sound
+
+Exports had harsh crackles in loud fights, the game's own exports too. Dumping the PCM showed values jumping
+from +32767 to −32768: the float-to-16-bit loop (`0x70a4f0`, `cvttss2si` plus a 16-bit store) doesn't clamp.
+Fixing the finished audio afterwards drifted, so the DLL replaces the loop itself. An old 4.7.2 replay then
+still had a noise wall: dumping the float mix showed NaN and values up to 1e38 in some per-sound buffers,
+which are now silenced before the mixer adds them up (`0x709810`).
 
 ## Reusable recipe
 

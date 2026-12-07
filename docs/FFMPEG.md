@@ -29,8 +29,11 @@ prints `--enable-libx264`; otherwise it shows "This encoder is unavailable. Want
 ## Replacing ffmpeg (what `ffmpeg install` does)
 
 ```text
-python -m nautsexport ffmpeg install --ffmpeg C:\tools\ffmpeg\bin\ffmpeg.exe
+python -m nautsexport ffmpeg download                                     # gyan.dev "essentials" build
+python -m nautsexport ffmpeg install --ffmpeg C:\tools\ffmpeg\bin\ffmpeg.exe   # or your own ffmpeg
 ```
+
+`ffmpeg download` fetches the build (~100 MB) and installs it. `ffmpeg install`:
 
 1. copies your ffmpeg to `ffmpeg-gpl\ffmpeg_windows.exe`;
 2. creates `ffmpeg-gpl\ffmpeg.exe` as a hard link to it (for the availability check).

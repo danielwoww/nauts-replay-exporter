@@ -1,7 +1,9 @@
 """Drive the GUI on the anonymized demo game folder and save the screenshots used in docs/GUIDE.md.
 
-    python docs\\screenshots\\make_demo_game.py "<real game folder>" C:\\temp\\demo\\Awesomenauts
-    python docs\\screenshots\\make_screenshots.py C:\\temp\\demo\\Awesomenauts
+    python docs\\screenshots\\make_demo_game.py "<real game folder>" C:\\Games\\Awesomenauts
+    python docs\\screenshots\\make_screenshots.py C:\\Games\\Awesomenauts <ffmpeg.exe>
+
+The demo folder's path is visible in the screenshots, so pick a neutral one.
 
 Needs Pillow (pip install pillow) for saving the images; Windows only (PrintWindow).
 """
@@ -85,6 +87,7 @@ def main(demo_game: str, ffmpeg: str | None = None) -> int:
     assert NG.wait_until(app, lambda: "full" in app.st_ffmpeg.cget("text") or not ffmpeg, 60)
     app.v["quality"].set("nvenc"); app.v["convert"].set("auto")
     app.v["output"].set(str(Path("C:/Users/You/Videos/Nauts Replay Exporter")))
+    app.cc_path.set(str(Path("C:/Users/You/AppData/Local/nautsexport/closecall/moments.json")))
     app.log_text.configure(state="normal"); app.log_text.delete("1.0", "end"); app.log_text.configure(state="disabled")
 
     # 1 Replays: everything, then only Ayla games

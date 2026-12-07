@@ -95,8 +95,9 @@ The first tab lists every replay on your PC, newest first:
 ### Close calls
 
 The middle section finds special kills: kills where your last hit was **just enough**, kills you made at
-**low HP**, and **skillshot** finishers. These come from the health and damage data recorded inside the
-replays, not from the kill feed, so a replay has to be "read" once before it can be searched:
+**low HP**, and **skillshot** finishers (Ayla's Evil Eye). These come from the health and damage data
+recorded inside the replays, not from the kill feed, so a replay has to be "read" once before it can be
+searched:
 
 1. Choose which replays: **all filtered replays**, or select one or a few matches in tab 1 and choose
    **replays selected in tab 1**.
@@ -106,7 +107,12 @@ replays, not from the kill feed, so a replay has to be "read" once before it can
    per replay and needs no Steam. Every replay is read only once; after that, searching is instant. Start
    with a few replays: reading hundreds takes hours.
 
-Close calls work for replays from game version 5.0 and newer (about 2024 onward).
+Close calls work for replays from game version 5.0 and newer (about 2024 onward), and the rules are made
+for Ayla.
+
+> **Note:** reading replays needs an extra component (Frida) that the downloadable app doesn't include.
+> The app says so under **Find close calls**, and then only searches replays that were already read. To
+> read replays, run the app from source with `pip install frida` (see [INSTALL.md](INSTALL.md)).
 
 ## 5. Export (tab "3 Export")
 
@@ -158,8 +164,7 @@ back). Your replays and exported videos are not touched.
 ## For the curious
 
 * Everything this app does can also be scripted from the command line: see [USAGE.md](USAGE.md).
-  The packaged app has the same commands: `"Nauts Replay Exporter.exe" --cli export clips.json -o out`.
+  The app has the same commands built in: `"Nauts Replay Exporter.exe" --cli export clips.json -o out`.
 * [HOW_IT_WORKS.md](HOW_IT_WORKS.md) explains what happens inside the game.
-* The screenshots in this guide were made with made-up player names
-  ([screenshots/make_demo_game.py](screenshots/make_demo_game.py),
-  [screenshots/make_screenshots.py](screenshots/make_screenshots.py)).
+* The screenshots in this guide use made-up player names
+  ([make_demo_game.py](screenshots/make_demo_game.py), [make_screenshots.py](screenshots/make_screenshots.py)).

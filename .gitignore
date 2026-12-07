@@ -8,6 +8,7 @@ clips/
 _jobs/
 *.json
 !examples/*.json
+!analysis/closecall/names_*.json
 # python
 __pycache__/
 *.pyc

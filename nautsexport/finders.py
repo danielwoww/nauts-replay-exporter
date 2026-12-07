@@ -97,3 +97,38 @@ def match_clip(replay: Replay, player: str | None = None, camera: str = "follow"
 
 def _safe(s: str) -> str:
     return "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in s)[:40]
+
+
+def closecall_clips(moments_path, replays_dir, kinds=("just_enough", "low_hp_player", "skillshot_kill"),
+                    pre: float = 6.0, post: float = 3.0, camera: str = "follow") -> list[Clip]:
+    """Clips from the close-call analysis (analysis/closecall: `closecall.py analyze -o moments.json`).
+    kinds: any of single, just_enough, low_hp_player, skillshot_kill, ability_kill, hp_estimate_unreliable.
+    Uses the exact death time from the replay data instead of the whole-second kill feed."""
+    import json
+    from pathlib import Path
+    from .replays import read_replay
+    want = set(kinds)
+    versions: dict[str, int] = {}
+    clips = []
+    for m in json.loads(Path(moments_path).read_text(encoding="utf-8")):
+        hit = want & set(m.get("kinds", []))
+        if not hit:
+            continue
+        if m["replay"] not in versions:
+            r = read_replay(Path(replays_dir) / m["replay"])
+            versions[m["replay"]] = r.version if r else 0
+        t = m.get("time") or m.get("chat_time")
+        start = max(0.0, t - pre)
+        label = "_".join(k for k in ("skillshot_kill", "just_enough", "low_hp_player", "single") if k in hit)
+        clips.append(Clip(
+            id=f"cc{len(clips) + 1:04d}", replay=m["replay"], replay_id=m["replay_id"], start=start,
+            duration=round(pre + post), camera=camera, version=versions[m["replay"]] or None,
+            name=f"{_stamp_name(m['replay'])}_{_mmss(t)}_{label}_{_safe(m.get('victim', ''))}",
+            meta={k: m.get(k) for k in ("victim", "victim_class", "time", "chat_time", "final_hit_damage",
+                                        "victim_hp_before", "victim_maxhp", "overkill", "player_hp",
+                                        "player_maxhp", "ability", "kinds")} | {"kind": "closecall"}))
+    return clips
+
+
+def _stamp_name(replay_folder: str) -> str:
+    return replay_folder.removeprefix("Replay_")

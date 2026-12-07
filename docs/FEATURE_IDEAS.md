@@ -2,9 +2,11 @@
 
 Roughly ordered by value / effort.
 
+Done in v0.2: native NVENC output (`--quality nvenc`, default), slow motion / fast forward (`--speed`),
+export servers (`server start`), condition-based waits and per-clip timing in `results_*.json`.
+
 ## Easy wins
-1. **Native NVENC output** – make `--quality custom` + an NVENC `customCommand.txt` the default and skip the
-   re-encode step (needs one test of which container the custom path writes).
+1. ~~Native NVENC output~~ – done via the `encoder` directive (the in-game *custom* option hung in testing).
 2. **Smaller files** – tune the conversion (`-cq 23`, `-preset p6`, optional HEVC/AV1) and add `--max-size`.
 3. **Montage builder** – concatenate exported clips (with a short crossfade and optional music) into one video
    via ffmpeg, ordered by date, kill count or map.
@@ -15,8 +17,8 @@ Roughly ordered by value / effort.
    kills with low health, kills on a specific character, base/turret kills (needs more kill-feed parsing).
 
 ## Exporter (DLL) features
-7. **Playback speed** – export in slow motion (the replay viewer already supports 0.25×–4×,
-   `ReplayTimeControlDock::setPlaybackSpeed`), great for highlight cuts.
+7. ~~Playback speed~~ – done (`--speed 0.125 … 8`). Next: speed *ramps* within a clip (normal → slow at
+   the kill → normal) by changing the speed from the frame hook at chosen replay times.
 8. **Kill-cam / highlight reel camera** – the game has `ReplayHighlightReelCameraController` and a kill-cam
    dock; expose them as cameras.
 9. **Camera paths** – keyframed position/zoom over the clip (pan from the player to an overview), by updating
@@ -31,8 +33,7 @@ Roughly ordered by value / effort.
 13. **Death/kill positions for stills** – log the killer's/victim's world position at kill time and frame
     the fixed camera on the fight automatically (smart "position" camera).
 14. **Truly hidden window** – start the game in a small window on a hidden desktop / off-screen; the encoder
-    renders off-screen at full resolution anyway. Also skip the 30-second start-up by keeping one
-    instance alive and feeding it jobs over a named pipe ("export server").
+    renders off-screen at full resolution anyway. (The "export server" that skips the start-up is done.)
 15. **Lower resource use** – disable music/sound playback devices, background quality low, cap the render
     loop while waiting.
 

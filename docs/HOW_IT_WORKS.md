@@ -69,7 +69,17 @@ functions to the original (renamed `xinput1_3_orig.dll`) and, if the command lin
      `done <id> <file>` to `<job>.result`;
    * clips from the same replay reuse the loaded replay; another replay is loaded straight from the
      replay viewer;
-4. **quits the game** (`ExitProcess`) after the last clip.
+4. **quits the game** (`ExitProcess`) after the last clip — or, in server mode (`-nautsserver <queue>`),
+   archives the job (`*.job.done`), goes back to polling the queue folder and only quits on a `quit` file.
+
+Two more in-memory changes per job:
+* **`encoder <flags>`** — the codec→flags function pushes the address of the x264-high flag string
+  (`push 0xf30330` at `0x815df7`); the DLL rewrites that instruction's operand to point at its own string,
+  so "x264 high" runs e.g. `h264_nvenc` and the game writes an `.mp4` encoded on the GPU.
+* **`speed=`** — `applyOptions` resets the replay's playback speed to 1×; right after it returns the DLL
+  calls `ReplayTimeControlDock::setPlaybackSpeed` with the wanted value. The encoder renders a fixed number
+  of frames per second of *video*, so 0.5× gives a slow-motion clip twice as long (verified: a 6-second
+  window at 0.5× → a 12.05-second video, audio intact). The viewer only accepts powers of two (0.125–8).
 
 The Python side (`nautsexport.jobs`) writes the job file(s), starts the game (below-normal priority),
 watches the `.result` files, moves and converts each finished video, and writes `results_*.json`.

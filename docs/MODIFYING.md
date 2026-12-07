@@ -11,11 +11,13 @@ exporter/nauts_export.c   the DLL (single C file, ~600 lines)
   hook5()/patch_bytes()   5-byte jmp hooks on "push ebp; mov ebp,esp; push -1" prologues, in-memory patches
   frame_detour            per-frame callback on the game-logic thread (saves SSE registers - see below)
   on_frame()              the job state machine: WAIT_MENU -> LOAD -> WAIT_HUD -> SETTLE -> FOLLOW -> EXPORT -> WAIT_ENC -> NEXT
+                          (-> DONE -> QUIT, or in server mode DONE -> IDLE, which polls the queue folder)
   start_export()          builds ExportOptions + applier and calls applyOptions
 nautsexport/replays.py    Replays.info / Chatlog.info parsing
 nautsexport/events.py     kills, deaths, multikills, announcements from the kill feed
 nautsexport/finders.py    clip builders (multikills, kills/deaths, overview stills, full match)
 nautsexport/jobs.py       job files, parallel workers, result collection, ffmpeg conversion
+nautsexport/server.py     export servers: start/stop/status, queue folders
 nautsexport/game.py       paths, DLL install, ffmpeg-gpl management
 nautsexport/cli.py        argparse front end
 ```
@@ -48,6 +50,8 @@ All addresses are virtual addresses for image base `0x400000` (the exe is ASLR-r
 | `0x8630a0` | single-instance check | `OpenMutexW("Awesomenauts")` |
 | `0x8bc4a0` / `0x8ba440` | `VideoEncoderThreadManager` / `VideoEncoder` constructors | ffmpeg command lines are built here |
 | `0x815d90` | codec → command-line flags | reads `customCommand.txt` for codec 6 |
+| `0x815df7` | `push 0xf30330` (x264-high flags) | operand rewritten by the `encoder` directive |
+| `0x8099a0` | `ReplayTimeControlDock::setPlaybackSpeed` | ecx = time dock (applier[3]), speed in xmm1; accepts 2^n for log2(8·speed) in 0..6 |
 | `0x8baec0` | `VideoEncoder::isX264EncoderAvailable` | runs `ffmpeg-gpl\ffmpeg -version` |
 
 Export options struct (0x58 bytes, `ExportOptions` in the C file):

@@ -18,7 +18,9 @@ python -m nautsexport export clips.json --workers 2 --no-topbar --no-music
 * **Fixed-camera "stills"** – frame the entire map (or any area) at a kill moment and get a video + PNG.
 * **Find the moments** – Python library that reads replay metadata and kill feeds: multikills, kills,
   deaths, first bloods, killing sprees, per-character stats …
-* **Parallel exports** – run 2–3 game instances side by side.
+* **Fast** – the game encodes straight to H.264 on the GPU (NVENC), runs 2–3 instances side by side, and
+  an export server keeps instances running so there is no start-up per batch.
+* **Slow motion / fast forward** – record at 0.125×–8× playback speed.
 
 > ⚠️ Works with the current Steam build of Awesomenauts (**build 423, "Version 5.0.1a"**) and replays it
 > can play. It is an unofficial modification for personal use; it never touches online play.
@@ -40,14 +42,15 @@ python -m nautsexport export clips.json --workers 2 --no-topbar --no-music
 1. Install Python 3.10+, and (to build the DLL) Visual Studio 2022 with the C++ workload.
 2. Build the DLL: `exporter\build.bat` (or download `xinput1_3.dll` from the releases page into `exporter\`).
 3. `python -m nautsexport status` — checks the game folder (`--game-dir` / `NAUTS_GAME_DIR` if it isn't the default Steam path).
-4. Optional but recommended: `python -m nautsexport ffmpeg install` (lets the game use a modern ffmpeg, enables x264).
+4. `python -m nautsexport ffmpeg install` — gives the game a modern ffmpeg (needed for the default NVENC/x264 output).
 5. Find and export:
    ```text
    python -m nautsexport find multikills --player YourName --character ayla -o clips.json
    python -m nautsexport export clips.json -o clips
    ```
-   The game starts, exports every clip and quits. Videos are converted to H.264 MP4 (NVIDIA NVENC by
-   default, `--convert x264` without an NVIDIA GPU).
+   The game starts, exports every clip and quits. With the default `--quality nvenc` the game writes H.264
+   MP4 directly on an NVIDIA GPU (no NVIDIA GPU: `--quality x264-high` or `--quality mpeg-high`).
+6. Many batches? `python -m nautsexport server start --count 2`, then `export ... --server`.
 
 To remove everything from the game folder: `python -m nautsexport uninstall` and `python -m nautsexport ffmpeg remove`.
 

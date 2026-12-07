@@ -19,7 +19,8 @@ The encoder options map to these flags (the game appends them after `-i -`):
 | `mpeg-low` | 2 | `-vcodec mpeg1video -qscale 10` |
 | `x264-high` | 3 | `-vcodec libx264 -preset veryfast -y -crf 15 -pix_fmt yuv420p` (→ `.mp4`) |
 | `x264-average` | 4 | `-vcodec libx264 -preset veryfast -y -crf 25 -pix_fmt yuv420p` (→ `.mp4`) |
-| `custom` | 6 | the contents of `customCommand.txt` |
+| `custom` | 6 | the contents of `customCommand.txt` (**hung in testing — use `nvenc` / `--encoder-flags` instead**) |
+| `nvenc` (exporter) | 3 | the x264-high slot with its flags replaced by the exporter DLL (default: `-vcodec h264_nvenc -preset p4 -rc vbr -cq 21 -b:v 0 -pix_fmt yuv420p`) |
 
 MPEG-1 options always use `ffmpeg-lgpl`; x264 and custom use `ffmpeg-gpl`. The game only offers x264 if
 running **`Data\ReplayEncoder\ffmpeg-gpl\ffmpeg -version`** (note: `ffmpeg`, not `ffmpeg_windows`)
@@ -38,23 +39,29 @@ By hand: do exactly those two steps. Use a static "full" build (e.g. gyan.dev's 
 or `winget install Gyan.FFmpeg`), so there are no extra DLLs to copy. `python -m nautsexport ffmpeg status`
 shows what the game will find; `ffmpeg remove` deletes both files again.
 
-## Custom encoder flags
+## Native NVENC (default) and your own encoder flags
+
+The game's x264 options run `ffmpeg-gpl\ffmpeg` and write `.mp4`. The exporter DLL can replace the flags
+of the *x264 high* slot in memory (the `encoder` job directive), so the game encodes straight to H.264 on
+the GPU and no re-encode is needed:
 
 ```text
-python -m nautsexport ffmpeg custom --flags "-vcodec h264_nvenc -preset p5 -cq 19 -pix_fmt yuv420p"
-python -m nautsexport export clips.json --quality custom
-python -m nautsexport ffmpeg custom            # remove customCommand.txt again
+python -m nautsexport export clips.json                          # --quality nvenc is the default
+python -m nautsexport export clips.json --cq 18                   # higher quality
+python -m nautsexport export clips.json --encoder-flags "-vcodec hevc_nvenc -preset p5 -cq 24 -pix_fmt yuv420p"
+python -m nautsexport export clips.json --encoder-flags "-vcodec h264_amf -quality quality -rc cqp -qp_i 20 -qp_p 22"
 ```
 
 Notes:
-* the flags replace only the `-vcodec ...` part; input options and output name are fixed;
-* the in-game custom option takes a different code path when it picks the output container — test a
-  clip before a big run;
-* `h264_nvenc` (NVIDIA), `hevc_nvenc`, `h264_amf` (AMD) or `h264_qsv` (Intel) keep the CPU free.
+* the flags replace only the `-vcodec ...` part; input options (`-r 60 -pix_fmt bgra -s WxH -f rawvideo -i -`)
+  and the output name are fixed; the audio goes through the game's own pipeline and is muxed in;
+* needs `ffmpeg install` (a full ffmpeg in `ffmpeg-gpl`);
+* `h264_nvenc`/`hevc_nvenc` (NVIDIA), `h264_amf` (AMD) or `h264_qsv` (Intel) keep the CPU free;
+* the in-game *custom* option (`customCommand.txt`, `ffmpeg custom --flags ...`) hung before the encoder
+  started in testing; prefer `--encoder-flags`.
 
 ## Conversion after export
 
-Independent of the in-game encoder, `export --convert nvenc|x264|none` re-encodes every finished file to
-H.264 MP4 with the ffmpeg on your PATH (NVENC by default, at below-normal priority, `--crf` controls the
-quality). Use `--convert none` together with `--quality x264-high` or a custom NVENC command if you want
-the game's output file as-is.
+`export --convert auto` (default) re-encodes only MPEG-1 output (from the `mpeg-*` qualities) to H.264 MP4
+with the ffmpeg on your PATH (NVENC, below-normal priority, `--crf` for the quality); MP4 output from
+`nvenc`/`x264-*` is kept as-is. Force it with `--convert nvenc|x264|none`.

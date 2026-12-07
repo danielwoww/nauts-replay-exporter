@@ -12,6 +12,7 @@ All commands: `python -m nautsexport [--game-dir DIR] <command> ...` (`-h` on an
 | `export clips.json ...` | export a clip list with the game's encoder |
 | `install` / `uninstall` | put the exporter DLL in the game folder / restore the original |
 | `ffmpeg status\|install\|remove\|custom` | manage the ffmpeg the in-game encoder uses ([FFMPEG.md](FFMPEG.md)) |
+| `server start\|stop\|status [--count N]` | keep game instances running and feed them jobs (see "Export server") |
 
 `--all-versions` lists replays from other game builds too (they cannot be exported by build 423).
 
@@ -52,15 +53,18 @@ python -m nautsexport export clips.json --camera position --x 11 --y 0.7 --zoom 
 | `--camera MODE` | `follow` (a player), `auto` (the game's automatic director), `auto-red`, `auto-blue`, `position` (fixed), `overview` (fixed, whole map) |
 | `--x X --y Y --zoom W` | for `position`: centre of the view and visible width, in world units (see below) |
 | `--snapshot S` | also write a PNG S seconds into every clip |
+| `--speed X` | playback speed while recording: `0.5`, `0.25`, `0.125` = slow motion, `2`, `4`, `8` = fast. The clip covers `duration` replay seconds, the video lasts `duration / X` |
 
 **Video**
 
 | option | default | |
 |---|---|---|
-| `--quality` | `mpeg-high` | in-game encoder: `mpeg-optimal`, `mpeg-high`, `mpeg-low`, `x264-high`, `x264-average`, `custom` (x264/custom need `ffmpeg install`) |
+| `--quality` | `nvenc` | in-game encoder: `nvenc` (GPU H.264 MP4, no re-encode), `x264-high`, `x264-average`, `mpeg-optimal`, `mpeg-high`, `mpeg-low`, `custom`. nvenc/x264 need `ffmpeg install` |
+| `--cq` | 21 | nvenc quality (lower = better, bigger) |
+| `--encoder-flags` | | replace the encoder flags completely (e.g. HEVC, AMD/Intel encoders), see FFMPEG.md |
 | `--fps` | 60 | 24, 30, 60 |
 | `--resolution` | 1920x1080 | 640x360 … 3840x2160 (the in-game list) |
-| `--convert` | `nvenc` | re-encode to H.264 MP4: `nvenc` (NVIDIA GPU), `x264` (CPU), `none` (keep the game's file) |
+| `--convert` | `auto` | re-encode the game's file to H.264 MP4: `auto` (only MPEG-1 output), `nvenc`, `x264`, `none` |
 | `--crf` | 21 | conversion quality, lower = better and bigger |
 
 **The in-game checkboxes** — each has an on/off switch (defaults in brackets):
@@ -73,7 +77,25 @@ python -m nautsexport export clips.json --camera position --x 11 --y 0.7 --zoom 
 |---|---|
 | `-o DIR` | output folder (default `clips`); a `results_*.json` and the job files/logs (`_jobs/`) go there too |
 | `--workers N` | game instances in parallel (each takes whole replays; 2–3 is sensible, ~1.8 GB RAM each) |
+| `--server` | send the job to running export servers instead of starting the game |
 | `--ids ...` / `--limit N` / `--skip-existing` | export part of a list |
+
+### Export server
+
+Starting the game takes ~45 s per export run. A server pays that once:
+
+```text
+python -m nautsexport server start --count 2      # 2 game instances, waits until both are ready
+python -m nautsexport export clips.json --server  # as often as you like
+python -m nautsexport export more.json --server --speed 0.5
+python -m nautsexport server status
+python -m nautsexport server stop
+```
+
+Each server is `Awesomenauts.exe -nautsserver <queue>` (queues in `%LOCALAPPDATA%\nautsexport\server\`); it
+processes every `*.job` file dropped in its queue (oldest name first), writes `<job>.log` / `<job>.result`,
+renames the job to `*.job.done` and waits. A file named `quit` in the queue stops it. You can drop job files
+in by hand too (write to a temporary name and rename to `.job`).
 
 ### Fixed camera coordinates
 
@@ -116,10 +138,13 @@ fps 60
 resolution 1920x1080
 codec 1                      # 0/1/2 MPEG1 optimal/high/low, 3/4 x264 high/average, 6 custom
 flags 11010101               # minimap chat topbar gameplayMessages boughtItems skillDock music sound
+encoder -vcodec h264_nvenc -preset p4 -rc vbr -cq 21 -b:v 0 -pix_fmt yuv420p   # flags for codec 3
+speed 1                      # playback speed while recording (0.125 .. 8, powers of two)
 # clip <id> <replayFolder> <replayID> <startSeconds> <durationSeconds> [key=value ...]
 clip a Replay_2026_04_30_19_17_11 109775243519868624 106 13
 clip b Replay_2026_04_30_19_17_11 109775243519868624 113 2 camera=overview
 clip c Replay_2026_04_18_14_34_34 109775242304916312 49 14 player=Some%20Name codec=3 flags=11111111
+clip d Replay_2026_04_18_14_34_34 109775242304916312 55 4 speed=0.25
 ```
 
 The game writes `<job>.log` (progress, player names found, timings) and `<job>.result`

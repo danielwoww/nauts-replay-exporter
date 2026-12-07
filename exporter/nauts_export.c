@@ -5,7 +5,10 @@
  * Installed as <game>\xinput1_3.dll; the game's own copy is renamed xinput1_3_orig.dll and every
  * XInput export is forwarded to it. Without the -nautsjob argument the DLL does nothing at all.
  *
- *     Awesomenauts.exe -nautsjob "C:\path\job.txt"
+ *     Awesomenauts.exe -nautsjob "C:\path\job.txt"        one job, then quit
+ *     Awesomenauts.exe -nautsserver "C:\path\queue"       stay running; process every <queue>\*.job
+ *                                                          (oldest name first), then wait for more; a file
+ *                                                          named "quit" in the queue stops the game
  *
  * It then drives the game's own replay code directly (no input simulation):
  *   ReplayBrowser::SearchAndWatchReplay(matchId) -> wait for the replay HUD -> select the player to follow
@@ -22,10 +25,12 @@
  *     resolution 1920x1080       any of the in-game resolutions
  *     codec 1                    0/1/2 MPEG1 optimal/high/low, 3/4 x264 high/average, 6 custom
  *     flags 1 1 0 1 0 1 0 1      minimap chat topbar gameplayMessages boughtItems skillDock music sound
+ *     encoder -vcodec h264_nvenc ...   replace the x264-high flags (codec 3 -> ffmpeg-gpl, .mp4), e.g. NVENC
  *     probe 1                    log camera values for 30 s after a replay loads (for development)
  *   Clips:
  *     clip <id> <replayFolder> <replayID> <startSeconds> <durationSeconds> [key=value ...]
- *       keys: player= camera= x= y= zoom= fps= resolution= codec= flags=10110101
+ *       keys: player= camera= x= y= zoom= speed= fps= resolution= codec= flags=10110101
+ *       speed: playback speed while exporting, e.g. 0.5 = slow motion (0.25 .. 4)
  *       (player names with spaces: use %20)
  */
 #define _CRT_SECURE_NO_WARNINGS
@@ -68,6 +73,9 @@ enum {
     A_SAVEGAME_SAVE       = 0xa9eb80, /* SaveGameManager::save (fastcall, no args) - disabled in export mode */
     A_MENU_SINGLETON      = 0x10878e4,/* global menu manager; +0xec = replay browser                 */
     A_RELOAD_FLOAT        = 0xf7498c, /* float constant the game passes in xmm1 to the reload        */
+    A_X264_HIGH_FLAGS_PUSH= 0x815df7, /* "push <x264 high flags string>" in codec->flags (FUN_00815d90) */
+    A_X264_HIGH_FLAGS     = 0xf30330, /* "-vcodec libx264 -preset veryfast -y -crf 15 -pix_fmt yuv420p" */
+    A_SET_PLAYBACK_SPEED  = 0x8099a0, /* ReplayTimeControlDock::setPlaybackSpeed (ecx = dock, xmm1 = speed) */
 };
 struct Expect { uintptr_t va; unsigned char bytes[8]; int n; };
 static const struct Expect EXPECT[] = {      /* refuse to touch anything that isn't build 423 */
@@ -115,7 +123,7 @@ typedef struct {
     double start, dur;
     wchar_t player[64];
     int camera, codec;
-    float x, y, zoom;
+    float x, y, zoom, speed;
     char fps[16], res[16];
     unsigned char flags[8];
 } Clip;
@@ -124,6 +132,9 @@ static int    g_nclips, g_cur;
 static Clip   g_def;                         /* defaults for following clips */
 static char   g_jobPath[MAX_PATH], g_logPath[MAX_PATH], g_resPath[MAX_PATH], g_encDir[MAX_PATH];
 static int    g_probe;
+static char   g_encoderFlags[512];           /* "encoder <flags>": replaces the x264-high flags (codec 3) */
+static char   g_serverDir[MAX_PATH];         /* -nautsserver <dir>: keep running, take *.job files from dir */
+static BOOL   g_jobActive;
 
 static void xlog(const char *fmt, ...) {
     FILE *f = fopen(g_logPath, "a");
@@ -170,15 +181,17 @@ static void apply_setting(Clip *c, const char *key, const char *v) {
     else if (!strcmp(key, "fps")) snprintf(c->fps, sizeof c->fps, "%d fps", atoi(v));
     else if (!strcmp(key, "resolution")) snprintf(c->res, sizeof c->res, "%s", v);
     else if (!strcmp(key, "codec")) c->codec = atoi(v);
+    else if (!strcmp(key, "speed")) c->speed = (float)atof(v);
     else if (!strcmp(key, "flags")) set_flags(c, v);
 }
 
 static BOOL load_job(void) {
     FILE *f = fopen(g_jobPath, "r");
     if (!f) return FALSE;
-    g_clips = (Clip *)calloc(8192, sizeof(Clip));
+    if (!g_clips) g_clips = (Clip *)calloc(8192, sizeof(Clip));
+    g_nclips = g_cur = 0; g_probe = 0; g_encoderFlags[0] = 0;
     memset(&g_def, 0, sizeof g_def);
-    g_def.camera = CAM_FOLLOW; g_def.codec = 1; g_def.zoom = 1.96f;
+    g_def.camera = CAM_FOLLOW; g_def.codec = 1; g_def.zoom = 1.96f; g_def.speed = 1.0f;
     strcpy(g_def.fps, "60 fps"); strcpy(g_def.res, "1920x1080");
     set_flags(&g_def, "11010101");
     char line[1024];
@@ -190,6 +203,7 @@ static BOOL load_job(void) {
         sscanf(p, "%31s", key);
         char *rest = p + strlen(key); while (*rest == ' ') rest++;
         if (!strcmp(key, "probe")) g_probe = atoi(rest);
+        else if (!strcmp(key, "encoder")) snprintf(g_encoderFlags, sizeof g_encoderFlags, "%s", rest);
         else if (!strcmp(key, "position")) sscanf(rest, "%f %f %f", &g_def.x, &g_def.y, &g_def.zoom);
         else if (!strcmp(key, "clip") && g_nclips < 8192) {
             Clip *c = &g_clips[g_nclips];
@@ -331,6 +345,28 @@ static void reload_replays_from_disk(void *b) {
     }
 }
 
+/* "encoder <flags>": point the x264-high flags push (codec 3, ffmpeg-gpl, .mp4) at our own string */
+static void apply_encoder_flags(void) {
+    static char buf[512];
+    uintptr_t imm = VA(A_X264_HIGH_FLAGS_PUSH) + 1, target = VA(A_X264_HIGH_FLAGS);
+    if (g_encoderFlags[0]) { strcpy(buf, g_encoderFlags); target = (uintptr_t)buf; }
+    if (*(uintptr_t *)imm != target) {
+        patch_bytes(imm, &target, 4);
+        xlog(g_encoderFlags[0] ? "encoder flags for codec 3: %s" : "encoder flags for codec 3 restored%s", g_encoderFlags);
+    }
+}
+
+/* ReplayTimeControlDock::setPlaybackSpeed - the encoder renders at the replay's playback speed */
+static void set_playback_speed(void *timeDock, float speed) {
+    uintptr_t fn = VA(A_SET_PLAYBACK_SPEED);
+    if (!timeDock) return;
+    __asm {
+        movss xmm1, speed
+        mov ecx, timeDock
+        call fn
+    }
+}
+
 /* The match ID shown in the game is the replayID in base 30 (no look-alike letters), most significant
    digit first, followed by the alphabet's first character - see FUN_004ef490. */
 static void match_id_from_replay_id(const char *replayId, char *out) {
@@ -358,8 +394,8 @@ static const wchar_t *wstr_at(void *p) {     /* MSVC std::wstring: 8-wchar small
     return cap >= 8 ? *(const wchar_t **)p : (const wchar_t *)p;
 }
 
-/* slot of the player whose top-bar portrait shows `name`, or -1; logs all names */
-static int find_player_slot(const wchar_t *name) {
+/* slot of the player whose top-bar portrait shows `name`, or -1; logs all names when asked */
+static int find_player_slot(const wchar_t *name, BOOL logNames) {
     void *tb = toolbar();
     if (!tb) return -1;
     void **begin = (void **)rd(tb, 100), **end = (void **)rd(tb, 0x68);
@@ -369,7 +405,9 @@ static int find_player_slot(const wchar_t *name) {
         void *info = rd(begin[i], 0x1c);
         if (!info) continue;
         const wchar_t *pn = wstr_at((char *)info + 0x68);
-        xlog("  slot %d: %ls", i, pn);
+        if (!pn[0] && rd(info, 0x4c))                     /* some replays leave +0x68 empty: second copy */
+            pn = wstr_at((char *)rd(info, 0x4c) + 0xc0);
+        if (logNames) xlog("  slot %d: %ls", i, pn);
         if (found < 0 && !_wcsicmp(pn, name)) found = i;
     }
     return found;
@@ -412,6 +450,10 @@ static void start_export(const Clip *c) {
          c->id, o.startMin, o.startSec, o.durMin, o.durSec, o.camera, c->fps, c->res, c->codec);
     ((ApplyOptions_t)VA(A_APPLY_OPTIONS))(applier, NULL, &o);
     if (savedZoom) *(float *)(director() + 0x30) = savedZoom;
+    if (c->speed > 0 && c->speed != 1.0f) {           /* applyOptions resets the speed to 1x */
+        set_playback_speed(applier[3], c->speed);
+        xlog("playback speed %.3f", c->speed);
+    }
 }
 
 /* newest finished encoder output for a replay folder */
@@ -434,7 +476,7 @@ static BOOL temp_files_exist(const char *folder) {
 }
 
 /* ---------------------------------------------------------------- job state machine (game thread) */
-enum { S_WAIT_MENU, S_LOAD, S_WAIT_HUD, S_SETTLE, S_FOLLOW, S_EXPORT, S_WAIT_ENC, S_NEXT, S_DONE, S_QUIT };
+enum { S_WAIT_MENU, S_LOAD, S_WAIT_HUD, S_SETTLE, S_FOLLOW, S_EXPORT, S_WAIT_ENC, S_NEXT, S_DONE, S_QUIT, S_IDLE };
 static int   g_state = S_WAIT_MENU;
 static DWORD g_t0, g_frames, g_lastBeat, g_menuSeen;
 static int   g_retried;
@@ -461,6 +503,33 @@ static void probe_camera(void) {
          *(int *)(dir + 0x40), *(float *)(dir + 0x30), cam[1], cam[2], cam[8], cam[3], cam[7], l, r, t, b);
 }
 
+/* server mode: take the oldest *.job file from the queue folder */
+static BOOL take_next_job(void) {
+    char pat[MAX_PATH], best[MAX_PATH] = "", quit[MAX_PATH];
+    snprintf(quit, MAX_PATH, "%s\\quit", g_serverDir);
+    if (GetFileAttributesA(quit) != INVALID_FILE_ATTRIBUTES) { DeleteFileA(quit); enter(S_QUIT); return FALSE; }
+    snprintf(pat, MAX_PATH, "%s\\*.job", g_serverDir);
+    WIN32_FIND_DATAA fd; HANDLE h = FindFirstFileA(pat, &fd);
+    if (h == INVALID_HANDLE_VALUE) return FALSE;
+    do { if (!best[0] || strcmp(fd.cFileName, best) < 0) strcpy(best, fd.cFileName); } while (FindNextFileA(h, &fd));
+    FindClose(h);
+    snprintf(g_jobPath, MAX_PATH, "%s\\%s", g_serverDir, best);
+    snprintf(g_logPath, MAX_PATH, "%s.log", g_jobPath);
+    snprintf(g_resPath, MAX_PATH, "%s.result", g_jobPath);
+    DeleteFileA(g_resPath);
+    if (!load_job()) {
+        result("error empty-job");
+        char done[MAX_PATH]; snprintf(done, MAX_PATH, "%s.done", g_jobPath); MoveFileExA(g_jobPath, done, MOVEFILE_REPLACE_EXISTING);
+        return FALSE;
+    }
+    xlog("server: job %s with %d clips", best, g_nclips);
+    apply_encoder_flags();
+    g_jobActive = TRUE;
+    return TRUE;
+}
+
+static void server_log_path(void) { snprintf(g_logPath, MAX_PATH, "%s\\server.log", g_serverDir); }
+
 static void on_frame(void) {
     g_frames++;
     if (GetTickCount() - g_lastBeat > 30000) {
@@ -474,7 +543,7 @@ static void on_frame(void) {
         if (g_menuSeen && GetTickCount() - g_menuSeen > 12000) {
             xlog("menu ready");
             reload_replays_from_disk(b);
-            enter(S_LOAD);
+            enter(g_serverDir[0] ? S_IDLE : S_LOAD);
         } else if (elapsed() > 300000) { xlog("menu never became ready"); result("error menu-timeout"); enter(S_QUIT); }
         break;
     }
@@ -499,22 +568,32 @@ static void on_frame(void) {
         }
         break;
     }
-    case S_SETTLE:
+    case S_SETTLE: {
         if (g_probe) { probe_camera(); if (elapsed() < 30000) break; }
-        if (elapsed() > 6000) enter(S_FOLLOW);
+        if (elapsed() < 1000) break;
+        /* the top-bar portraits get their names a moment after the HUD exists; continue as soon as they do */
+        void *tb = toolbar();
+        void **begin = (void **)rd(tb, 100), **end = (void **)rd(tb, 0x68);
+        BOOL named = begin && end > begin && rd(begin[0], 0x1c) && wstr_at((char *)rd(begin[0], 0x1c) + 0x68)[0];
+        if ((named && elapsed() > 1500) || elapsed() > 6000) enter(S_FOLLOW);
         break;
+    }
     case S_FOLLOW: {
         const Clip *c = &g_clips[g_cur];
         if (c->camera != CAM_FOLLOW || !c->player[0]) { enter(S_EXPORT); break; }
-        int slot = find_player_slot(c->player);
-        if (slot < 0) { if (elapsed() > 15000) fail_clip("player not found in replay"); break; }
+        int slot = find_player_slot(c->player, FALSE);
+        if (slot < 0) {
+            if (elapsed() > 45000) { find_player_slot(c->player, TRUE); fail_clip("player not found in replay"); }
+            break;
+        }
+        find_player_slot(c->player, TRUE);
         ((SelectPlayer_t)VA(A_SELECT_PLAYER))(toolbar(), NULL, slot);
         xlog("following slot %d (%ls)", slot, c->player);
         enter(S_EXPORT);
         break;
     }
     case S_EXPORT: {
-        if (elapsed() < 1500) break;                     /* camera switch takes effect */
+        if (elapsed() < 1000) break;                     /* camera switch takes effect */
         char prev[MAX_PATH];
         newest_output(g_loadedFolder, prev, &g_prevTime);
         start_export(&g_clips[g_cur]);
@@ -535,16 +614,45 @@ static void on_frame(void) {
         break;
     }
     case S_NEXT:
-        if (elapsed() < 3000) break;                     /* encoder finalisation thread */
+        if (elapsed() < 1000) break;                     /* encoder finalisation thread (temp files are gone) */
+        if (g_serverDir[0]) {                            /* server: honour "quit" between clips too */
+            char quit[MAX_PATH]; snprintf(quit, MAX_PATH, "%s\\quit", g_serverDir);
+            if (GetFileAttributesA(quit) != INVALID_FILE_ATTRIBUTES) {
+                DeleteFileA(quit);
+                for (; g_cur < g_nclips; g_cur++) result("fail %s server stopped", g_clips[g_cur].id);
+                enter(S_QUIT);
+                break;
+            }
+        }
         if (g_cur >= g_nclips) { xlog("all %d clips processed", g_nclips); enter(S_DONE); break; }
         if (!strcmp(g_clips[g_cur].folder, g_loadedFolder) && g_hud) enter(S_FOLLOW);   /* same replay */
         else enter(S_LOAD);
         break;
     case S_DONE:
-        if (elapsed() > 5000) enter(S_QUIT);
+        if (elapsed() < 2000) break;
+        if (g_serverDir[0]) {                            /* server: report, archive the job, wait for the next */
+            char done[MAX_PATH];
+            result("jobdone");
+            snprintf(done, MAX_PATH, "%s.done", g_jobPath);
+            MoveFileExA(g_jobPath, done, MOVEFILE_REPLACE_EXISTING);
+            g_jobActive = FALSE;
+            server_log_path();
+            xlog("server: job finished, waiting for the next");
+            enter(S_IDLE);
+        } else if (elapsed() > 5000) enter(S_QUIT);
+        break;
+    case S_IDLE:
+        if (elapsed() < 1000) break;
+        g_t0 = GetTickCount();
+        if (take_next_job()) {
+            void *b = browser();
+            if (b) reload_replays_from_disk(b);          /* pick up replays recorded since the last job */
+            g_loadedFolder[0] = 0;                        /* always (re)load the first replay of a job */
+            enter(S_LOAD);
+        }
         break;
     case S_QUIT:
-        result("exit");
+        if (!g_serverDir[0] || g_jobActive) result("exit");
         xlog("exiting game");
         ExitProcess(0);
         break;
@@ -558,6 +666,9 @@ static BOOL parse_cmdline(void) {
     for (int i = 1; argv && i + 1 < argc; i++)
         if (!_wcsicmp(argv[i], L"-nautsjob")) {
             WideCharToMultiByte(CP_ACP, 0, argv[i + 1], -1, g_jobPath, MAX_PATH, NULL, NULL);
+            ok = TRUE;
+        } else if (!_wcsicmp(argv[i], L"-nautsserver")) {
+            WideCharToMultiByte(CP_ACP, 0, argv[i + 1], -1, g_serverDir, MAX_PATH, NULL, NULL);
             ok = TRUE;
         }
     LocalFree(argv);
@@ -575,16 +686,28 @@ static BOOL check_build(void) {
 
 static void activate(void) {
     g_base = (uintptr_t)GetModuleHandleW(NULL);
-    snprintf(g_logPath, MAX_PATH, "%s.log", g_jobPath);
-    snprintf(g_resPath, MAX_PATH, "%s.result", g_jobPath);
+    if (g_serverDir[0]) {
+        CreateDirectoryA(g_serverDir, NULL);
+        server_log_path();
+        snprintf(g_resPath, MAX_PATH, "%s\\server.result", g_serverDir);
+    } else {
+        snprintf(g_logPath, MAX_PATH, "%s.log", g_jobPath);
+        snprintf(g_resPath, MAX_PATH, "%s.result", g_jobPath);
+    }
     DeleteFileA(g_resPath);
     char exe[MAX_PATH]; GetModuleFileNameA(NULL, exe, MAX_PATH);
     *strrchr(exe, '\\') = 0;
     snprintf(g_encDir, MAX_PATH, "%s\\Data\\ReplayEncoder", exe);
-    xlog("nauts_export: job %s, exe base %p", g_jobPath, (void *)g_base);
+    xlog("nauts_export: %s %s, exe base %p", g_serverDir[0] ? "server" : "job", g_serverDir[0] ? g_serverDir : g_jobPath, (void *)g_base);
     if (!check_build()) { result("error wrong-game-build"); return; }
-    if (!load_job()) { xlog("job has no clips"); result("error empty-job"); return; }
-    xlog("job: %d clips", g_nclips);
+    if (*(unsigned char *)VA(A_X264_HIGH_FLAGS_PUSH) != 0x68 || *(uintptr_t *)(VA(A_X264_HIGH_FLAGS_PUSH) + 1) != VA(A_X264_HIGH_FLAGS)) {
+        xlog("unexpected code at the x264 flags push - not build 423"); result("error wrong-game-build"); return;
+    }
+    if (!g_serverDir[0]) {
+        if (!load_job()) { xlog("job has no clips"); result("error empty-job"); return; }
+        xlog("job: %d clips", g_nclips);
+        g_jobActive = TRUE;
+    }
     patch_iat("SDL.dll", "SDL_GetAppState", (void *)fake_GetAppState);
     patch_iat("KERNEL32.dll", "OpenMutexW", (void *)fake_OpenMutexW);
     static const unsigned char ret[] = {0xC3};                /* export runs never write the save game, */
@@ -593,6 +716,7 @@ static void activate(void) {
     patch_bytes(VA(A_ENCODING_DONE_POPUP), ret4, 3);          /* it would be recorded into the next clip    */
     g_hudTramp = hook5(VA(A_HUD_BUILD), (void *)hud_detour);
     g_frameTramp = hook5(VA(A_FRAME_UPDATE), (void *)frame_detour);
+    if (!g_serverDir[0]) apply_encoder_flags();
     g_t0 = GetTickCount();
     xlog("hooks installed");
 }

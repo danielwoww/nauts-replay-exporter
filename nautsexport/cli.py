@@ -70,16 +70,16 @@ def cmd_export(args):
     for c in clips:                       # command-line camera overrides the clip file
         if args.camera:
             c.camera = args.camera
-        for k in ("x", "y", "zoom", "snapshot"):
+        for k in ("x", "y", "zoom", "snapshot", "speed"):
             if getattr(args, k) is not None:
                 setattr(c, k, getattr(args, k))
-    s = J.Settings(fps=args.fps, resolution=args.resolution, quality=args.quality,
-                   camera=args.camera or "follow", flags={k: getattr(args, k) for k in J.CHECKBOXES},
-                   convert=args.convert, crf=args.crf, output=out, workers=args.workers,
-                   game=args.game_dir)
+    s = J.Settings(fps=args.fps, resolution=args.resolution, quality=args.quality, cq=args.cq,
+                   encoder_flags=args.encoder_flags or "", camera=args.camera or "follow",
+                   flags={k: getattr(args, k) for k in J.CHECKBOXES}, convert=args.convert, crf=args.crf,
+                   output=out, workers=args.workers, server=args.server, game=args.game_dir)
     if not clips:
         print("nothing to export"); return
-    if G.is_running():
+    if G.is_running() and not args.server:
         print("note: Awesomenauts is already running; the exporter starts its own instance(s)")
     res = J.export(clips, s)
     sys.exit(0 if all(r.get("status") == "ok" for r in res.values()) else 1)
@@ -101,6 +101,16 @@ def cmd_status(args):
     print(f"ffmpeg:       {json.dumps(G.ffmpeg_status(game))}")
     print(f"replays:      {sum(1 for _ in iter_replays(G.replays_dir(game), G.PLAYABLE_VERSIONS))} playable "
           f"(versions 414-423)")
+
+
+def cmd_server(args):
+    from . import server
+    if args.action == "start":
+        server.start(args.count, args.game_dir)
+    elif args.action == "stop":
+        server.stop()
+    for st in server.status():
+        print(json.dumps(st))
 
 
 def cmd_ffmpeg(args):
@@ -146,6 +156,7 @@ def main(argv=None):
     p.add_argument("-o", "--output", default="clips", help="output folder")
     p.add_argument("--skip-existing", action="store_true")
     p.add_argument("--workers", type=int, default=1, help="game instances in parallel (2-3; ~1.8 GB RAM each)")
+    p.add_argument("--server", action="store_true", help="use running export servers (see `server start`)")
     g = p.add_argument_group("what to track")
     g.add_argument("--track-player", help="follow this player name in every clip")
     g.add_argument("--track-character", help="follow whoever plays this character (e.g. ayla)")
@@ -154,15 +165,21 @@ def main(argv=None):
     g.add_argument("--y", type=float, help="camera=position: view centre y")
     g.add_argument("--zoom", type=float, help="camera=position: visible width in world units")
     g.add_argument("--snapshot", type=float, help="also save a PNG this many seconds into each clip")
+    g.add_argument("--speed", type=float, choices=list(J.SPEEDS),
+                   help="playback speed while recording: 0.5/0.25/0.125 = slow motion, 2/4/8 = fast "
+                        "(the video lasts duration / speed)")
     g = p.add_argument_group("video")
-    g.add_argument("--quality", default="mpeg-high", choices=list(J.QUALITY),
-                   help="in-game encoder; x264-* needs a full ffmpeg (see `ffmpeg install`), custom uses customCommand.txt")
+    g.add_argument("--quality", default="nvenc", choices=list(J.QUALITY),
+                   help="in-game encoder. nvenc (default) and x264-* write MP4 directly and need a full ffmpeg "
+                        "(`ffmpeg install`); mpeg-* use the game's own ffmpeg; custom hung in testing")
+    g.add_argument("--cq", type=int, default=21, help="nvenc quality (lower = better, bigger)")
+    g.add_argument("--encoder-flags", help='replace the encoder flags completely, e.g. "-vcodec hevc_nvenc -cq 24"')
     g.add_argument("--fps", type=int, default=60, choices=[24, 30, 60])
     g.add_argument("--resolution", default="1920x1080",
                    choices=["3840x2160", "2560x1440", "2048x1152", "1920x1080", "1600x900", "1280x720",
                             "1024x576", "960x540", "640x360"])
-    g.add_argument("--convert", default="nvenc", choices=["nvenc", "x264", "none"],
-                   help="re-encode the game's output to H.264 MP4 (nvenc = NVIDIA GPU)")
+    g.add_argument("--convert", default="auto", choices=["auto", "nvenc", "x264", "none"],
+                   help="re-encode the game's output to H.264 MP4; auto = only MPEG-1 output (nvenc = NVIDIA GPU)")
     g.add_argument("--crf", type=int, default=21, help="conversion quality (lower = better, bigger)")
     g = p.add_argument_group("in-game export checkboxes")
     for k in J.CHECKBOXES:
@@ -175,6 +192,11 @@ def main(argv=None):
     p.set_defaults(f=cmd_install)
     sub.add_parser("uninstall", help="restore the game's original xinput1_3.dll").set_defaults(f=cmd_uninstall)
     sub.add_parser("status", help="show install / ffmpeg status").set_defaults(f=cmd_status)
+
+    p = sub.add_parser("server", help="keep game instances running and feed them jobs (no start-up per export)")
+    p.add_argument("action", choices=["start", "stop", "status"])
+    p.add_argument("--count", type=int, default=1, help="number of server instances")
+    p.set_defaults(f=cmd_server)
 
     p = sub.add_parser("ffmpeg", help="manage the ffmpeg the in-game encoder uses")
     p.add_argument("action", choices=["status", "install", "remove", "custom"])

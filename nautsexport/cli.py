@@ -78,7 +78,9 @@ def cmd_export(args):
                    flags={k: getattr(args, k) for k in J.CHECKBOXES}, convert=args.convert, crf=args.crf,
                    output=out, workers=args.workers, server=args.server, game=args.game_dir,
                    window=args.window or "", hidden=args.hidden, mute=args.mute_game,
-                   offline_wait=args.offline_wait)
+                   offline_wait=args.offline_wait,
+                   extra=[f"{k} {v:g}" for k, v in (("frame_min", args.frame_min), ("frame_margin", args.frame_margin))
+                          if v is not None])
     if not clips:
         print("nothing to export"); return
     if G.is_running() and not args.server:
@@ -152,7 +154,8 @@ def main(argv=None):
     p.add_argument("--window", type=float, default=5.0, help="max seconds between kills of a multikill")
     p.add_argument("--pre", type=float, default=8.0, help="seconds before the first kill")
     p.add_argument("--post", type=float, default=4.0, help="seconds after the last kill")
-    p.add_argument("--camera", default="follow", choices=J.CAMERAS)
+    p.add_argument("--camera", default="follow", choices=J.CAMERAS,
+                   help="frame = fixed camera fitted around the fight (measured in the replay while exporting)")
     p.add_argument("--overview", action="store_true", help="also add a whole-map shot + PNG of every moment")
     p.add_argument("-o", "--out", default="clips.json")
     p.set_defaults(f=cmd_find)
@@ -174,7 +177,11 @@ def main(argv=None):
     g = p.add_argument_group("what to track")
     g.add_argument("--track-player", help="follow this player name in every clip")
     g.add_argument("--track-character", help="follow whoever plays this character (e.g. ayla)")
-    g.add_argument("--camera", choices=J.CAMERAS, help="override the clips' camera")
+    g.add_argument("--camera", choices=J.CAMERAS, help="override the clips' camera; frame = a fixed camera fitted "
+                   "around the player and the victims (or killer) of each moment, measured in the replay")
+    g.add_argument("--frame-min", type=float, help="camera=frame: smallest visible width (default 2.4; the "
+                   "follow view is 1.96)")
+    g.add_argument("--frame-margin", type=float, help="camera=frame: room around the players (default 1.25)")
     g.add_argument("--x", type=float, help="camera=position: view centre x (world units)")
     g.add_argument("--y", type=float, help="camera=position: view centre y")
     g.add_argument("--zoom", type=float, help="camera=position: visible width in world units")

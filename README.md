@@ -19,7 +19,8 @@ python -m nautsexport export clips.json --workers 2 --no-topbar --no-music
   functions. The game window can sit behind other windows; your mouse and keyboard are never touched.
 * **Every export option** – camera (follow a player / automatic / red / blue / fixed position /
   whole-map overview), start time, duration, fps, resolution, encoder quality and all eight checkboxes.
-* **Fixed-camera "stills"** – frame the entire map (or any area) at a kill moment and get a video + PNG.
+* **Fixed-camera "stills"** – frame the entire map (or any area) at a kill moment and get a video + PNG, or let
+  `--camera frame` measure where the players are and fit a still camera around the fight automatically.
 * **Find the moments** – Python library that reads replay metadata and kill feeds: multikills, kills,
   deaths, first bloods, killing sprees, per-character stats … and a **close-call analysis** that reads the
   recorded health/damage data in replays: just-enough kills, low-HP kills, skillshot kills (exact times).

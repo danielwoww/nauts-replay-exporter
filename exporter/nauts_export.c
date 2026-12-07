@@ -23,7 +23,7 @@
  * Job file: UTF-8 text, one directive per line, '#' starts a comment.
  *   Defaults (all optional, apply to every following clip):
  *     player YourName            name of the player to follow (camera=follow)
- *     camera follow              follow | auto | auto-red | auto-blue | position | overview (whole map)
+ *     camera follow              follow | auto | auto-red | auto-blue | position | overview (whole map) | frame
  *     position 11 0.7 6          x y width for camera=position (world units; width >= 1.96)
  *     fps 60                     24 | 30 | 60
  *     resolution 1920x1080       any of the in-game resolutions
@@ -35,10 +35,13 @@
  *     offline_wait 20            Steam running but the game not connected at "menu ready": wait this many
  *                                seconds for its servers, then close the popup anyway (default 20)
  *     mute 1                     mute the game window's sound while exporting (the recorded audio is kept)
+ *     frame_min 2.4 / frame_margin 1.25   camera=frame: smallest width (world units) / room around the players
  *     probe 1                    log camera values for 30 s after a replay loads (for development)
  *   Clips:
  *     clip <id> <replayFolder> <replayID> <startSeconds> <durationSeconds> [key=value ...]
- *       keys: player= camera= x= y= zoom= speed= fps= resolution= codec= flags=10110101 version=412
+ *       keys: player= camera= x= y= zoom= speed= fps= resolution= codec= flags=10110101 version=412 frame=
+ *       camera=frame: a fixed camera fitted around the players in frame=<time>@<name>,... (names %XX-escaped);
+ *       before recording the DLL jumps to each time, follows that player and reads where the camera is
  *       version: the replay's Replays.info version; <= 412 switches the chunk reader to 30-bit player ids
  *       speed: playback speed while exporting, e.g. 0.5 = slow motion (0.25 .. 4)
  *       (player names with spaces: use %20)
@@ -137,7 +140,9 @@ typedef void (__fastcall *SearchAndWatch_t)(void *browser, void *edx, StdString 
 typedef void (__fastcall *StringAssign_t)(StdString *s, void *edx, const char *text);
 
 /* ---------------------------------------------------------------- job */
-enum { CAM_AUTO = 0, CAM_AUTO_RED = 1, CAM_AUTO_BLUE = 2, CAM_FOLLOW = 3, CAM_POSITION = 4, CAM_OVERVIEW = 5 /* position, fitted to the map */ };
+enum { CAM_AUTO = 0, CAM_AUTO_RED = 1, CAM_AUTO_BLUE = 2, CAM_FOLLOW = 3, CAM_POSITION = 4, CAM_OVERVIEW = 5 /* position, fitted to the map */,
+       CAM_FRAME = 6 /* position, fitted around the players in frame= */ };
+#define MAX_FRAME_POINTS 12
 typedef struct {
     char id[32], folder[64], replayId[32];
     double start, dur;
@@ -146,7 +151,11 @@ typedef struct {
     float x, y, zoom, speed;
     char fps[16], res[16];
     unsigned char flags[8];
+    int nframe;                                   /* camera=frame: (time, player) points to keep in view */
+    float frameT[MAX_FRAME_POINTS];
+    wchar_t frameWho[MAX_FRAME_POINTS][48];
 } Clip;
+static float g_frameMin = 2.4f, g_frameMargin = 1.25f;   /* frame_min / frame_margin directives */
 static Clip  *g_clips;
 static int    g_nclips, g_cur;
 static Clip   g_def;                         /* defaults for following clips */
@@ -184,16 +193,32 @@ static int parse_camera(const char *v) {
     if (!_stricmp(v, "auto-blue")) return CAM_AUTO_BLUE;
     if (!_stricmp(v, "position")) return CAM_POSITION;
     if (!_stricmp(v, "overview")) return CAM_OVERVIEW;
+    if (!_stricmp(v, "frame")) return CAM_FRAME;
     return CAM_FOLLOW;
 }
-static void set_player(Clip *c, const char *v) {
-    char tmp[128]; int k = 0;
-    for (const char *p = v; *p && k < 127; p++) {          /* %20 -> space */
-        if (p[0] == '%' && p[1] == '2' && p[2] == '0') { tmp[k++] = ' '; p += 2; }
-        else tmp[k++] = *p;
+static int hexval(char ch) { return ch >= '0' && ch <= '9' ? ch - '0' : ch >= 'a' && ch <= 'f' ? ch - 'a' + 10 : ch >= 'A' && ch <= 'F' ? ch - 'A' + 10 : -1; }
+static void url_name(const char *v, size_t n, wchar_t *out, int outLen) {   /* %XX (e.g. %20 = space) -> UTF-8 -> wide */
+    char tmp[192]; size_t k = 0;
+    for (size_t i = 0; i < n && v[i] && k < sizeof tmp - 1; i++) {
+        if (v[i] == '%' && i + 2 < n && hexval(v[i + 1]) >= 0 && hexval(v[i + 2]) >= 0) {
+            tmp[k++] = (char)(hexval(v[i + 1]) * 16 + hexval(v[i + 2])); i += 2;
+        } else tmp[k++] = v[i];
     }
     tmp[k] = 0;
-    MultiByteToWideChar(CP_UTF8, 0, tmp, -1, c->player, 64);
+    MultiByteToWideChar(CP_UTF8, 0, tmp, -1, out, outLen);
+}
+static void set_player(Clip *c, const char *v) { url_name(v, strlen(v), c->player, 64); }
+static void set_frame(Clip *c, const char *v) {           /* "661.5@Name,661.5@Other%20Name" */
+    c->nframe = 0;
+    while (*v && c->nframe < MAX_FRAME_POINTS) {
+        const char *at = strchr(v, '@'), *comma = strchr(v, ',');
+        if (!at || (comma && comma < at)) break;
+        if (!comma) comma = v + strlen(v);
+        c->frameT[c->nframe] = (float)atof(v);
+        url_name(at + 1, (size_t)(comma - at - 1), c->frameWho[c->nframe], 48);
+        c->nframe++;
+        v = *comma ? comma + 1 : comma;
+    }
 }
 static void set_flags(Clip *c, const char *v) {           /* "1 1 0 1 0 1 0 1" or "11010101" */
     int i = 0;
@@ -211,13 +236,16 @@ static void apply_setting(Clip *c, const char *key, const char *v) {
     else if (!strcmp(key, "speed")) c->speed = (float)atof(v);
     else if (!strcmp(key, "version")) c->version = atoi(v);
     else if (!strcmp(key, "flags")) set_flags(c, v);
+    else if (!strcmp(key, "frame")) set_frame(c, v);
+    else if (!strcmp(key, "frame_min")) g_frameMin = (float)atof(v);
+    else if (!strcmp(key, "frame_margin")) g_frameMargin = (float)atof(v);
 }
 
 static BOOL load_job(void) {
     FILE *f = fopen(g_jobPath, "r");
     if (!f) return FALSE;
     if (!g_clips) g_clips = (Clip *)calloc(8192, sizeof(Clip));
-    g_nclips = g_cur = 0; g_probe = 0; g_encoderFlags[0] = 0;
+    g_nclips = g_cur = 0; g_probe = 0; g_encoderFlags[0] = 0; g_frameMin = 2.4f; g_frameMargin = 1.25f;
     memset(&g_def, 0, sizeof g_def);
     g_def.camera = CAM_FOLLOW; g_def.codec = 1; g_def.zoom = 1.96f; g_def.speed = 1.0f;
     strcpy(g_def.fps, "60 fps"); strcpy(g_def.res, "1920x1080");
@@ -438,6 +466,15 @@ static void set_playback_speed(void *timeDock, float speed) {
         call fn
     }
 }
+
+/* Replay time controls (ReplayTimeControlDock = applier[3]): the rewind/forward buttons (0x8096c0) just write
+   the wanted time in seconds to *(dock+8)+0x34; the play/pause button calls setPaused (0x8098f0,
+   thiscall(bool), ret 4), which stores the state in dock+0x10 (1 = paused). */
+#define A_SET_PAUSED 0x8098f0
+typedef void (__fastcall *SetPaused_t)(void *timeDock, void *edx, int paused);
+static void *time_dock(void) { return rd(dock(), 0x14); }
+static float *replay_clock(void) { return (float *)((char *)rd(time_dock(), 8) + 0x34); }
+static void set_paused(int on) { if (time_dock()) ((SetPaused_t)VA(A_SET_PAUSED))(time_dock(), NULL, on); }
 
 /* The match ID shown in the game is the replayID in base 30 (no look-alike letters), most significant
    digit first, followed by the alphabet's first character - see FUN_004ef490. */
@@ -763,7 +800,7 @@ static BOOL temp_files_exist(const char *folder) {
 }
 
 /* ---------------------------------------------------------------- job state machine (game thread) */
-enum { S_WAIT_MENU, S_OFFLINE_WAIT, S_OFFLINE, S_LOAD, S_WAIT_HUD, S_SETTLE, S_FOLLOW, S_EXPORT, S_WAIT_ENC, S_NEXT, S_DONE, S_QUIT, S_IDLE, S_OFFLINE_SETTLE };
+enum { S_WAIT_MENU, S_OFFLINE_WAIT, S_OFFLINE, S_LOAD, S_WAIT_HUD, S_SETTLE, S_FOLLOW, S_FRAME, S_EXPORT, S_WAIT_ENC, S_NEXT, S_DONE, S_QUIT, S_IDLE, S_OFFLINE_SETTLE };
 static int   g_state = S_WAIT_MENU;
 static DWORD g_t0, g_frames, g_lastBeat, g_menuSeen;
 static int   g_retried;
@@ -778,6 +815,63 @@ static void fail_clip(const char *why) {
     result("fail %s %s", g_clips[g_cur].id, why);
     g_cur++;
     enter(S_NEXT);
+}
+
+/* camera=frame. For each (time, player) point: jump the replay to that time (paused), let the camera follow
+   that player and read where it settles - the follow camera centres on the player, so camera x/y is the
+   player's position in the same coordinates the fixed camera uses (it lags a little behind jumps). Then frame
+   all points: centre of their box, width = max(frame_min, margin * (box width + 0.4), margin * (box height
+   + 0.4) * 16/9), at most the whole map. Defaults: frame_min 2.4 (the follow view is 1.96), margin 1.25. */
+static int g_fk, g_fphase, g_fn;
+static float g_fx0, g_fx1, g_fy0, g_fy1;
+static void frame_finish(Clip *c) {
+    if (!g_fn) {
+        xlog("frame: no player position found - following %ls instead", c->player);
+        c->camera = CAM_FOLLOW;
+        int slot = c->player[0] ? find_player_slot(c->player, FALSE) : -1;
+        if (slot >= 0) ((SelectPlayer_t)VA(A_SELECT_PLAYER))(toolbar(), NULL, slot);
+        enter(S_EXPORT);
+        return;
+    }
+    float aspect = 16.0f / 9.0f, pad = 0.4f, w = g_fx1 - g_fx0 + pad, h = g_fy1 - g_fy0 + pad;   /* bodies, health bars */
+    float width = g_frameMargin * (w > h * aspect ? w : h * aspect), l, r, t, b;
+    if (width < g_frameMin) width = g_frameMin;
+    c->x = (g_fx0 + g_fx1) / 2; c->y = (g_fy0 + g_fy1) / 2;
+    if (map_bounds(&l, &r, &t, &b)) {
+        float mw = r - l, mh = t - b, full = mw > mh * aspect ? mw : mh * aspect;
+        if (width > full) width = full;
+    }
+    c->zoom = width;
+    c->camera = CAM_POSITION;
+    xlog("frame: %d points, box x %.2f..%.2f y %.2f..%.2f -> centre %.2f %.2f width %.2f", g_fn, g_fx0, g_fx1, g_fy0, g_fy1,
+         c->x, c->y, c->zoom);
+    result("info %s frame %.3f %.3f %.3f", c->id, c->x, c->y, c->zoom);
+    enter(S_EXPORT);
+}
+static void frame_step(Clip *c) {
+    float *cam = camera();
+    if (!cam || !time_dock()) { g_fn = 0; frame_finish(c); return; }
+    if (*(unsigned char *)((char *)time_dock() + 0x10)) set_paused(0);     /* keep it playing */
+    if (g_fk >= c->nframe) { frame_finish(c); return; }
+    if (g_fphase == 0) {                             /* jump + follow this point's player */
+        int slot = find_player_slot(c->frameWho[g_fk], FALSE);
+        if (slot < 0) { xlog("frame: %ls not in this replay - skipped", c->frameWho[g_fk]); g_fk++; return; }
+        float t = c->frameT[g_fk] - 1.0f;             /* jump 1 s early: the camera settles while it plays on */
+        *replay_clock() = t > 0 ? t : 0;
+        ((SelectPlayer_t)VA(A_SELECT_PLAYER))(toolbar(), NULL, slot);
+        g_fphase = 1; g_t0 = GetTickCount();
+        return;
+    }
+    /* read when the replay reaches the point's time (or give up waiting after 4 s) */
+    if (elapsed() < 500 || (*replay_clock() < c->frameT[g_fk] && elapsed() < 4000)) return;
+    float x = cam[1], y = cam[2];
+    xlog("frame: t %.1f %ls at x %.2f y %.2f (clock %.2f)", c->frameT[g_fk], c->frameWho[g_fk], x, y, *replay_clock());
+    if (!g_fn) { g_fx0 = g_fx1 = x; g_fy0 = g_fy1 = y; }
+    if (x < g_fx0) g_fx0 = x;
+    if (x > g_fx1) g_fx1 = x;
+    if (y < g_fy0) g_fy0 = y;
+    if (y > g_fy1) g_fy1 = y;
+    g_fn++; g_fk++; g_fphase = 0;
 }
 
 static void probe_camera(void) {
@@ -908,6 +1002,7 @@ static void on_frame(void) {
     }
     case S_FOLLOW: {
         const Clip *c = &g_clips[g_cur];
+        if (c->camera == CAM_FRAME) { g_fk = 0; g_fphase = 0; g_fn = 0; enter(S_FRAME); break; }
         if (c->camera != CAM_FOLLOW || !c->player[0]) { enter(S_EXPORT); break; }
         int slot = find_player_slot(c->player, FALSE);
         if (slot < 0) {
@@ -920,6 +1015,9 @@ static void on_frame(void) {
         enter(S_EXPORT);
         break;
     }
+    case S_FRAME:                                    /* camera=frame: measure, then export as position */
+        frame_step(&g_clips[g_cur]);
+        break;
     case S_EXPORT: {
         if (elapsed() < 1000) break;                     /* camera switch takes effect */
         char prev[MAX_PATH];

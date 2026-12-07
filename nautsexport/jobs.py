@@ -17,7 +17,7 @@ QUALITY = {"nvenc": 3, "mpeg-optimal": 0, "mpeg-high": 1, "mpeg-low": 2, "x264-h
 # "nvenc" = the x264-high slot with its ffmpeg flags replaced by the exporter (writes .mp4 via ffmpeg-gpl)
 NVENC_FLAGS = "-vcodec h264_nvenc -preset p4 -rc vbr -cq {cq} -b:v 0 -pix_fmt yuv420p"
 MP4_QUALITIES = {"nvenc", "x264-high", "x264-average"}
-CAMERAS = ("follow", "auto", "auto-red", "auto-blue", "position", "overview")
+CAMERAS = ("follow", "auto", "auto-red", "auto-blue", "position", "overview", "frame")
 SPEEDS = (0.125, 0.25, 0.5, 1.0, 2.0, 4.0, 8.0)        # the replay viewer only accepts powers of two
 CHECKBOXES = ("minimap", "chat", "topbar", "gameplay_messages", "bought_items", "skill_dock", "music", "sound")
 DEFAULT_FLAGS = {"minimap": True, "chat": True, "topbar": False, "gameplay_messages": True,
@@ -35,13 +35,14 @@ class Clip:
     duration: float
     name: str = ""                  # output file name (without extension); default <replay>_<id>
     player: str = ""                # player to follow (camera=follow)
-    camera: str = ""                # follow | auto | auto-red | auto-blue | position | overview
+    camera: str = ""                # follow | auto | auto-red | auto-blue | position | overview | frame
     x: float | None = None          # camera=position: world coordinates of the view centre ...
     y: float | None = None
     zoom: float | None = None       # ... and visible width in world units (>= 1.96)
     speed: float | None = None      # playback speed while recording: 0.5 = slow motion, 2 = fast
     version: int | None = None      # Replays.info version of the replay (412 replays need a reader tweak)
     snapshot: float | None = None   # also save a PNG this many seconds into the video
+    frame: list | None = None       # camera=frame: [[time, player], ...] to keep in view (default: from meta)
     meta: dict = field(default_factory=dict)
 
 
@@ -79,6 +80,40 @@ def save_clips(clips: list[Clip], path: Path) -> None:
     Path(path).write_text(json.dumps([asdict(c) for c in clips], indent=1, ensure_ascii=False), encoding="utf-8")
 
 
+def frame_points(c: Clip) -> list[list]:
+    """camera=frame: (time, player) points the fixed camera must show, from the clip's kill data: the tracked
+    player 2 s before and at each kill, each victim 1 s and 0.3 s before its death (kill-feed times are whole
+    seconds). Without kill data: the tracked player in the middle of the clip."""
+    if c.frame:
+        return [list(p) for p in c.frame]
+    m, me = c.meta or {}, c.player
+    kills = []
+    if m.get("kills") and m.get("victims"):
+        kills = list(zip(m["kills"], m["victims"]))
+    elif m.get("victim") and m.get("time") is not None:
+        kills = [(m["time"], m["victim"])]
+    if m.get("killer") and m.get("killer") != me and m.get("time") is not None:     # a death: frame the killer too
+        kills = [(m["time"], m["killer"])]
+    pts = []
+    for t, victim in kills:
+        pts += [[t - 2.0, me], [t, me], [t - 1.0, victim], [t - 0.3, victim]]
+    if not pts and me:
+        pts = [[c.start + c.duration / 2, me]]
+    if len(pts) > 12:                                   # the DLL keeps 12 points: spread them over the clip
+        pts = [pts[round(i * (len(pts) - 1) / 11)] for i in range(12)]
+    return [[round(max(0.0, t), 2), who] for t, who in pts if who]
+
+
+def _quote(name: str) -> str:
+    """Player names in job files: %XX-escaped UTF-8 (spaces, '@', ',' and non-ASCII are safe)."""
+    from urllib.parse import quote
+    return quote(str(name), safe="")
+
+
+def _frame_arg(pts: list[list]) -> str:
+    return ",".join(f"{t:g}@{_quote(who)}" for t, who in pts)
+
+
 def _flag_string(flags: dict) -> str:
     return "".join("1" if flags.get(k, DEFAULT_FLAGS[k]) else "0" for k in CHECKBOXES)
 
@@ -100,11 +135,15 @@ def job_text(clips: list[Clip], s: Settings) -> str:
     for c in clips:
         extra = []
         if c.player:
-            extra.append("player=" + c.player.replace(" ", "%20"))
+            extra.append("player=" + _quote(c.player))
         if c.camera:
             extra.append("camera=" + c.camera)
         if c.version:
             extra.append(f"version={c.version}")
+        if (c.camera or s.camera) == "frame":
+            pts = frame_points(c)
+            if pts:
+                extra.append("frame=" + _frame_arg(pts))
         for k in ("x", "y", "zoom", "speed"):
             v = getattr(c, k)
             if v is not None:
@@ -313,6 +352,8 @@ def export(clips: list[Clip], s: Settings, log=print) -> dict:
                     parts = arg.split()
                     if parts and parts[0] == "bounds":
                         results.setdefault(cid, {})["map_bounds"] = [float(v) for v in parts[1:5]]
+                    elif parts and parts[0] == "frame":         # camera=frame: the fitted x, y, width
+                        results.setdefault(cid, {})["frame"] = dict(zip(("x", "y", "zoom"), map(float, parts[1:4])))
                 elif kind == "fail":
                     results[cid] = {"status": "failed", "error": arg}
                     log(f"{cid}: FAILED ({arg})")

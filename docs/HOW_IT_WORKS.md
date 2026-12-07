@@ -126,7 +126,10 @@ wanted zoom into that default right before calling `applyOptions`, then restores
 behaviour: the visible width in world units equals the camera's zoom value (the game halves the default
 it reads), the view is clamped into the map's camera boundaries (read from the map settings, see
 `map_bounds()` in the DLL), and the minimum width is max(1.96, map height × 16/9). `camera=overview`
-centres on the boundaries and picks the width that shows the whole map.
+centres on the boundaries and picks the width that shows the whole map. `camera=frame` measures the
+players first: it seeks the replay (by writing the replay clock) to 1 s before each (time, player) point,
+lets the follow camera track that player until the clock reaches the point's time and reads the camera
+position; the clip is then exported as a fixed camera around all points (details in USAGE.md).
 
 ### Parallel exports
 

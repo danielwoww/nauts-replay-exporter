@@ -55,6 +55,8 @@ All addresses are virtual addresses for image base `0x400000` (the exe is ASLR-r
 | `0x815df7` | `push 0xf30330` (x264-high flags) | operand rewritten by the `encoder` directive |
 | `0x7d98f0` | `mov dword [esi+0x38], 0x40` (player-id width in replay chunks) | immediate patched to 0x1e for version-412 replays |
 | `0x1087980` | global `ReplayFormatSettings*` | +0x00 format version, +0x38 player-id width, +0x9b4 initialised |
+| `0x8096c0` | time dock button handler | rewind/forward write `*(timeDock+8)+0x34` (replay clock, seconds) = clock ∓ 15 / 3 s; the DLL seeks by writing that float (camera=frame) |
+| `0x8098f0` | `ReplayTimeControlDock::setPaused(bool)` | thiscall, `ret 4`; state in timeDock+0x10 (1 = paused) |
 | `0x8099a0` | `ReplayTimeControlDock::setPlaybackSpeed` | ecx = time dock (applier[3]), speed in xmm1; accepts 2^n for log2(8·speed) in 0..6 |
 | `0x8baec0` | `VideoEncoder::isX264EncoderAvailable` | runs `ffmpeg-gpl\ffmpeg -version` |
 | `0x60bc40` | menu action `Switch_To_Offline` (0x0e, the "Play offline" button) | thiscall, **two ignored stack args, `ret 8`**; calls network object vtable slot 9 = set +0x2d |

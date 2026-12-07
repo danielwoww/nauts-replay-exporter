@@ -50,7 +50,7 @@ python -m nautsexport export clips.json --camera position --x 11 --y 0.7 --zoom 
 |---|---|
 | `--track-player NAME` | follow this player in every clip (clips from replays without them are skipped) |
 | `--track-character C` | follow whoever plays character C in each replay (prefers the recording player) |
-| `--camera MODE` | `follow` (a player), `auto` (the game's automatic director), `auto-red`, `auto-blue`, `position` (fixed), `overview` (fixed, whole map) |
+| `--camera MODE` | `follow` (a player), `auto` (the game's automatic director), `auto-red`, `auto-blue`, `position` (fixed), `overview` (fixed, whole map), `frame` (fixed, fitted around the fight - see below) |
 | `--x X --y Y --zoom W` | for `position`: centre of the view and visible width, in world units (see below) |
 | `--snapshot S` | also write a PNG S seconds into every clip |
 | `--speed X` | playback speed while recording: `0.5`, `0.25`, `0.125` = slow motion, `2`, `4`, `8` = fast. The clip covers `duration` replay seconds, the video lasts `duration / X` |
@@ -111,6 +111,22 @@ The free camera uses the game's world units: the view centre (`x`, `y`, y pointi
 and enforces a minimum width of max(1.96, map height × 16/9). `overview` computes the whole-map view
 automatically. Every exported positioned clip reports its map's boundaries in `results_*.json`
 (`"map_bounds": [left, right, top, bottom]`), e.g. `Multiplayer4`-style maps are roughly 19 × 4 units.
+For reference, the normal follow view is 1.96 units wide.
+
+### `camera=frame`: a fixed camera fitted around the fight
+
+You don't have to pick coordinates yourself: with `--camera frame` (in `find` or `export`, or the GUI's camera
+list) every moment gets a fixed camera that shows the player and the victims (for a death: the killer).
+Before recording a clip the exporter jumps the replay to just before each kill, follows each of those
+players for a second and notes where the camera is: the player's position 2 s before and at each kill, each
+victim 1 s and 0.3 s before its death. The clip is then recorded with a fixed camera centred on all those
+points, width = max(`--frame-min`, `--frame-margin` × (spread + 0.4)) in units, never wider than the map. The
+defaults are `--frame-min 2.4` and `--frame-margin 1.25`, so a normal duel looks a bit wider than the follow
+view and spread-out fights zoom out as needed. Measuring costs about 1 s per point (about 8 s for a double
+kill), with no extra game start. `results_*.json` reports what was used (`"frame": {"x", "y", "zoom"}`).
+Clips can also give their own points: `"frame": [[time, "player"], ...]` in the clip list, or
+`frame=661@Player,660.7@Other%20Player` in a job file. Note that the follow camera trails a little behind
+fast jumps, and a fixed camera can't follow the fight around: it frames the moments around the kills.
 
 ## Clip lists (JSON)
 
@@ -139,7 +155,7 @@ Awesomenauts.exe -nautsjob C:\path\job.txt
 ```text
 # defaults for following clips
 player YourName
-camera follow                # follow | auto | auto-red | auto-blue | position | overview
+camera follow                # follow | auto | auto-red | auto-blue | position | overview | frame
 position 11 0.7 8            # x y width for camera=position
 fps 60
 resolution 1920x1080

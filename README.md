@@ -88,3 +88,8 @@ Awesomenauts. It contains no game files: it works with your own installed copy o
 The exporter changes the game only in memory and only when it is started for an export; normal play,
 including online play, is untouched. Your replays and save game are never modified. Use it at your own
 risk.
+
+## License
+
+MIT, see [LICENSE](LICENSE). The licence covers this project's own code and docs only; Awesomenauts and its
+assets belong to Ronimo Games.

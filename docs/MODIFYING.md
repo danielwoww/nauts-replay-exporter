@@ -57,6 +57,11 @@ All addresses are virtual addresses for image base `0x400000` (the exe is ASLR-r
 | `0x1087980` | global `ReplayFormatSettings*` | +0x00 format version, +0x38 player-id width, +0x9b4 initialised |
 | `0x8099a0` | `ReplayTimeControlDock::setPlaybackSpeed` | ecx = time dock (applier[3]), speed in xmm1; accepts 2^n for log2(8·speed) in 0..6 |
 | `0x8baec0` | `VideoEncoder::isX264EncoderAvailable` | runs `ffmpeg-gpl\ffmpeg -version` |
+| `0x60bc40` | menu action `Switch_To_Offline` (0x0e, the "Play offline" button) | thiscall, **two ignored stack args, `ret 8`**; calls network object vtable slot 9 = set +0x2d |
+| `0x1087c68` | global: network manager | `*(*(mgr+8)+0x24)+0x84` = Steam network object (vtable `0xf0a274`): +0x2c servers connected (Steam callback 101), +0x2d offline flag (left uninitialised), +0x40 auth state |
+| `0x10879e0` | global: `SteamManager*` | +8 = `SteamAPI_Init()` succeeded (`0x88d2a0`) |
+| `0x60c980` | computes the "Network" menu variables each frame | struct = `*(menu manager+0xe0)` (ctor `0x60c8f0`); names/offsets registered in `0x60cc80`: +0x14 isConnectedToCloud, +0x16 isConnectingToCloud, +0x18 offlineModeEnabled, +0x1a isSignedInOffline, +0x1b isWaitingForSteamAuthentication, +0x2c isInQueue, +0x2d hasInitialUserdata, +0x2e hasUserId |
+| `0x60cc4c` | `mov byte [esi+0x2e], 0` | Network.hasUserId = false (no Steam user id); patching the immediate to 1 enables the greyed-out "Play offline" button |
 
 Export options struct (0x58 bytes, `ExportOptions` in the C file):
 

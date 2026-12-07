@@ -80,9 +80,11 @@ Window and connection:
 * **Steam / connection screen** — without Steam (or when the back-end can't be reached) the game shows an
   "Establishing connection... Connecting to Steam" screen that is recorded into clips. `export` refuses to
   start without `steam.exe`, and every finished video is checked for that screen (two full-width teal lines
-  at 43 %/57 % height); affected clips get `"status": "dialog"`. Pressing the game's own "Play offline"
-  action from the DLL (`Switch_To_Offline`, `0x60bc40`, which sets a flag on the network object) crashed the
-  game in tests, so it is only available as the experimental `offline 1` job directive.
+  at 43 %/57 % height); affected clips get `"status": "dialog"`. The screen is a menu popup
+  (`M_popup_connecting`) driven by the "Network" menu variables; no reliable way to close it from the DLL has
+  been found yet (FEATURE_IDEAS.md item 21). The `offline 1` directive / `-nautsoffline` switch runs the
+  "Play offline" action (`Switch_To_Offline`, `0x60bc40`) when `SteamAPI_Init` failed; it no longer crashes
+  (the old crash was a calling-convention bug: the handler is `ret 8`), but the popup stays.
 
 Two more in-memory changes per job:
 * **`encoder <flags>`** — the codec→flags function pushes the address of the x264-high flag string

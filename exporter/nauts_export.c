@@ -6,7 +6,8 @@
  * XInput export is forwarded to it. Without the -nautsjob argument the DLL does nothing at all.
  *
  *     Awesomenauts.exe -nautsjob "C:\path\job.txt"        one job, then quit
- *     extra switches: -nautswindow 1280x720 (windowed, Config.txt untouched), -nautshidden (hide the window)
+ *     extra switches: -nautswindow 1280x720 (windowed, Config.txt untouched), -nautshidden (hide the window),
+ *                     -nautsoffline (= "offline 1", also works with -nautsserver)
  *     Awesomenauts.exe -nautsserver "C:\path\queue"       stay running; process every <queue>\*.job
  *                                                          (oldest name first), then wait for more; a file
  *                                                          named "quit" in the queue stops the game
@@ -27,7 +28,8 @@
  *     codec 1                    0/1/2 MPEG1 optimal/high/low, 3/4 x264 high/average, 6 custom
  *     flags 1 1 0 1 0 1 0 1      minimap chat topbar gameplayMessages boughtItems skillDock music sound
  *     encoder -vcodec h264_nvenc ...   replace the x264-high flags (codec 3 -> ffmpeg-gpl, .mp4), e.g. NVENC
- *     offline 1                  EXPERIMENTAL: press "Play offline" once the menu is up (crashed in tests)
+ *     offline 1                  run the game's "Play offline" action once the menu is up (only without Steam;
+ *                                no crash any more, but the "Connecting to Steam" popup stays - see docs)
  *     probe 1                    log camera values for 30 s after a replay loads (for development)
  *   Clips:
  *     clip <id> <replayFolder> <replayID> <startSeconds> <durationSeconds> [key=value ...]
@@ -40,7 +42,6 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <shellapi.h>
-#include <tlhelp32.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -84,6 +85,7 @@ enum {
     A_REPLAY_FORMAT       = 0x1087980,/* global: ReplayFormatSettings* (+0x38 = player-id width), lazily created */
     A_SWITCH_TO_OFFLINE   = 0x60bc40, /* menu action Switch_To_Offline (0x0e) = the "Play offline" button      */
     A_NETWORK_MANAGER     = 0x1087c68,/* global: network manager singleton used by that action               */
+    A_STEAM_MANAGER       = 0x10879e0,/* global: SteamManager*, +8 = SteamAPI_Init() succeeded               */
 };
 struct Expect { uintptr_t va; unsigned char bytes[8]; int n; };
 static const struct Expect EXPECT[] = {      /* refuse to touch anything that isn't build 423 */
@@ -141,7 +143,7 @@ static int    g_nclips, g_cur;
 static Clip   g_def;                         /* defaults for following clips */
 static char   g_jobPath[MAX_PATH], g_logPath[MAX_PATH], g_resPath[MAX_PATH], g_encDir[MAX_PATH];
 static int    g_probe;
-static int    g_offline = 0;                 /* "offline 1": press "Play offline" (EXPERIMENTAL: crashed in tests) */
+static int    g_offline = 0;                 /* "offline 1" / -nautsoffline: also run the game's "Play offline" action */
 static int    g_winW, g_winH;                /* -nautswindow WxH: windowed instead of the Config.txt mode */
 static BOOL   g_hidden;                      /* -nautshidden: hide the game window (rendering continues) */
 static char   g_encoderFlags[512];           /* "encoder <flags>": replaces the x264-high flags (codec 3) */
@@ -435,28 +437,28 @@ static void set_player_id_width(int replayVersion) {
     xlog("player-id width %d (replay version %d)", width, replayVersion);
 }
 
-/* Press "Play offline": exports only need replays from disk. Without this, a missing Steam client or
-   back-end shows an "Establishing connection... Connecting to Steam" screen that is recorded into clips. */
-typedef void (__fastcall *SwitchToOffline_t)(void *ecx, void *edx);
-static BOOL steam_client_running(void) {
-    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    PROCESSENTRY32W pe = { sizeof pe };
-    BOOL found = FALSE;
-    if (snap == INVALID_HANDLE_VALUE) return TRUE;               /* unknown: don't touch anything */
-    for (BOOL ok = Process32FirstW(snap, &pe); ok && !found; ok = Process32NextW(snap, &pe))
-        found = !_wcsicmp(pe.szExeFile, L"steam.exe");
-    CloseHandle(snap);
-    return found;
+/* Without a Steam login (Steam not running, offline, or the back-end unreachable) the menus show an
+   "Establishing connection... Connecting to Steam" popup (M_popup_connecting) on top of everything, and the
+   replay encoder records it into every clip. No way to close it from the DLL has been found yet - see
+   docs/FEATURE_IDEAS.md item 21. SteamManager+8 tells whether SteamAPI_Init succeeded. */
+static BOOL steam_initialised(void) {
+    char *mgr = *(char **)VA(A_STEAM_MANAGER);
+    return mgr && mgr[8];
 }
+/* "offline 1": additionally run the "Play offline" button's action (Switch_To_Offline, 0x0e), which sets the
+   Steam network object's offline flag (+0x2d). It does not close the connection popup; only done when
+   SteamAPI_Init failed. The handler is thiscall with two stack arguments it ignores ("ret 8"). */
 static void go_offline(void) {
-    /* only when Steam isn't running: the real button only exists while the game can't connect, and
-       switching a connected game offline crashes it */
-    if (steam_client_running()) { xlog("Steam is running - staying online"); return; }
+    if (steam_initialised()) { xlog("offline: Steam is initialised - staying online"); return; }
     void *mgr = *(void **)VA(A_NETWORK_MANAGER);
-    void *target = rd(rd(rd(rd(mgr, 8), 0x24), 0x84), 0);         /* the object + vtable the action calls */
-    if (!target) { xlog("offline: network manager not ready"); return; }
-    ((SwitchToOffline_t)VA(A_SWITCH_TO_OFFLINE))(NULL, NULL);
-    xlog("switched the game to offline mode");
+    unsigned char *net = (unsigned char *)rd(rd(rd(mgr, 8), 0x24), 0x84);
+    if (!net || !rd(net, 0)) { xlog("offline: network manager not ready"); return; }
+    uintptr_t fn = VA(A_SWITCH_TO_OFFLINE);
+    __asm { push 0
+            push 0
+            xor ecx, ecx
+            call fn }
+    xlog("switched the game to offline mode (net +2d = %d)", net[0x2d]);
 }
 
 static BOOL search_and_watch(const char *replayId) {
@@ -626,17 +628,7 @@ static void on_frame(void) {
         if (b && !g_menuSeen) { g_menuSeen = GetTickCount(); xlog("menu objects exist - waiting for the menu to settle"); }
         if (g_menuSeen && GetTickCount() - g_menuSeen > 12000) {
             xlog("menu ready");
-            {   void *obj = rd(rd(rd(*(void **)VA(A_NETWORK_MANAGER), 8), 0x24), 0x84);
-                uintptr_t *vt = (uintptr_t *)rd(obj, 0);
-                if (vt) xlog("network object %p vtable %08X: %08X %08X %08X %08X %08X %08X %08X %08X %08X %08X %08X %08X",
-                             obj, (unsigned)((uintptr_t)vt - g_base + IMAGE_BASE),
-                             (unsigned)(vt[4] - g_base + IMAGE_BASE), (unsigned)(vt[5] - g_base + IMAGE_BASE),
-                             (unsigned)(vt[6] - g_base + IMAGE_BASE), (unsigned)(vt[7] - g_base + IMAGE_BASE),
-                             (unsigned)(vt[8] - g_base + IMAGE_BASE), (unsigned)(vt[9] - g_base + IMAGE_BASE),
-                             (unsigned)(vt[10] - g_base + IMAGE_BASE), (unsigned)(vt[11] - g_base + IMAGE_BASE),
-                             (unsigned)(vt[12] - g_base + IMAGE_BASE), (unsigned)(vt[13] - g_base + IMAGE_BASE),
-                             (unsigned)(vt[14] - g_base + IMAGE_BASE), (unsigned)(vt[15] - g_base + IMAGE_BASE));
-            }
+            xlog("Steam %s", steam_initialised() ? "initialised" : "not available (SteamAPI_Init failed)");
             if (g_offline) go_offline();
             reload_replays_from_disk(b);
             enter(g_serverDir[0] ? S_IDLE : S_LOAD);
@@ -772,6 +764,7 @@ static BOOL parse_cmdline(void) {
         }
     for (int i = 1; argv && i < argc; i++)
         if (!_wcsicmp(argv[i], L"-nautshidden")) g_hidden = TRUE;
+        else if (!_wcsicmp(argv[i], L"-nautsoffline")) g_offline = 1;
     LocalFree(argv);
     return ok;
 }

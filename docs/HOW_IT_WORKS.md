@@ -89,8 +89,22 @@ Window and connection:
   thread. With Steam logged in nothing happens. `offline 0` (job file) / `-nautsnooffline` turns it off.
   Every finished video is still checked for the popup (two full-width teal lines at 43 %/57 % height);
   affected clips get `"status": "dialog"`. `export` no longer needs Steam (`NAUTS_REQUIRE_STEAM=1` restores
-  the old check). Not handled: Steam running but its back-end unreachable (SteamAPI_Init succeeds, the popup
-  can still appear).
+  the old check).
+* **Steam running but its servers unreachable** — `SteamAPI_Init` succeeds, but the game never gets
+  connected and the popup stays. The game's "connected" state is the Steam network object's +0x2c, set at
+  start-up from `SteamUser()->BLoggedOn()` (`0x527138`) and by Steam's "servers connected" callback (id 101,
+  `0x5273a0`); the "Network" menu variable `isConnectedToCloud` (+0x14, computed by `0x60c980`) follows it.
+  At "menu ready" the DLL checks that variable: not connected → it waits up to `offline_wait` seconds (default
+  20) and then closes the popup the same way as without Steam. The game's own sockets aren't involved (it
+  connects through the Steam client), so `-nautsnoservers` simulates the case by making both writes store 0.
+  Tested: without the wait the popup was in 26/26 sampled frames, with it in 0/26 (job and server mode).
+* **Mute (`mute 1` / `-nautsmute`)** — the game renders the video's sound itself and pipes the PCM to ffmpeg,
+  so it doesn't depend on what the speakers play. The DLL mutes the process's audio session on every playback
+  device (Core Audio `ISimpleAudioVolume::SetMute`, the per-app switch in the Windows volume mixer) from a
+  separate thread. Windows remembers per-app volume, so the DLL unmutes when it exits; for crashed or killed
+  instances it leaves a marker (`%LOCALAPPDATA%\nautsexport\muted_<pid>.flag`) and the next start of the
+  game (exporting or not) unmutes. Tested: session muted on all devices during export, recorded audio level
+  unchanged (-11.8 vs -11.9 dB mean), normal game start unmuted afterwards, also after a killed export.
 
 Two more in-memory changes per job:
 * **`encoder <flags>`** — the codec→flags function pushes the address of the x264-high flag string

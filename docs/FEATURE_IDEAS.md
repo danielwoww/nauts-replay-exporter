@@ -4,6 +4,8 @@ Roughly ordered by value / effort.
 
 Done in v0.2: native NVENC output (`--quality nvenc`, default), slow motion / fast forward (`--speed`),
 export servers (`server start`), condition-based waits and per-clip timing in `results_*.json`.
+Done in v0.3: exports without Steam (offline mode). Done in v0.4: Steam running but unreachable, muting the
+game while exporting, real character names, a one-file app with installer and setup window, a guide.
 
 ## Easy wins
 1. ~~Native NVENC output~~ – done via the `encoder` directive (the in-game *custom* option hung in testing).
@@ -45,11 +47,14 @@ export servers (`server start`), condition-based waits and per-clip timing in `r
     ends found on the way: there is no command-line or Config.txt offline switch; `Switch_To_Offline`
     (`0x60bc40`, `ret 8` - the old crash was calling it without stack arguments) doesn't close the popup;
     forcing the Network menu variables or the Steam network object fields doesn't either; synthetic SDL
-    input doesn't reach the menu. Still open: the case "Steam running but back-end unreachable".
+    input doesn't reach the menu. "Steam running but back-end unreachable" is done too (v0.4: wait
+    `offline_wait` seconds for the connection, then the same action).
 22. **Vsync off in export mode** – measured ~13 % faster rendering with vsync off; set the D3D present
     interval to immediate from the DLL (don't touch Config.txt).
 17. **Other languages** – the kill-feed parser assumes English game text; add patterns per localisation.
-18. **GUI / web front end** – browse replays, preview kill moments on a timeline, tick what to export.
+18. ~~GUI~~ – done (gui/, packaged as one .exe). Next: preview kill moments on a timeline, thumbnails.
+23. **Code-signed app** – sign `Nauts Replay Exporter.exe` so Windows SmartScreen doesn't warn on first run.
+24. **Auto-update** – check the GitHub releases page at start-up and offer the new version.
 19. **Batch from the replay browser's online IDs** – export someone else's shared match ID when online
     services are available (private servers).
 20. **Replay file parser** – decode the `.b/.c` blocks (positions, abilities) for analytics without the game,

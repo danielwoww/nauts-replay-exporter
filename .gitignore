@@ -16,3 +16,5 @@ __pycache__/
 *.exe
 *.mdmp
 runs/
+dist/
+build/

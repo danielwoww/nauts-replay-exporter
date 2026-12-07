@@ -80,6 +80,8 @@ python -m nautsexport export clips.json --camera position --x 11 --y 0.7 --zoom 
 | `--server` | send the job to running export servers instead of starting the game |
 | `--window WxH` | run the game windowed at that size (e.g. `960x540`) instead of the `Config.txt` mode; videos keep `--resolution`, `Config.txt` is not changed |
 | `--hidden` | hide the game window (no window, no taskbar button) while it exports; combine with `--window` |
+| `--mute-game` | mute the game's sound output while it exports (its per-app volume-mixer switch); **the videos keep their sound** (use `--no-sound` to leave sound out of the videos) |
+| `--offline-wait S` | Steam running but the game can't reach its servers: wait `S` seconds (default 20) at the menu, then close the "Connecting to Steam" popup anyway (offline mode) |
 | `--ids ...` / `--limit N` / `--skip-existing` | export part of a list |
 
 ### Export server
@@ -94,7 +96,8 @@ python -m nautsexport server status
 python -m nautsexport server stop
 ```
 
-`server start` also takes `--window WxH` and `--hidden`.
+`server start` also takes `--window WxH`, `--hidden` and `--offline-wait S`. Muting is per job
+(`export --server --mute-game`).
 
 Each server is `Awesomenauts.exe -nautsserver <queue>` (queues in `%LOCALAPPDATA%\nautsexport\server\`); it
 processes every `*.job` file dropped in its queue (oldest name first), writes `<job>.log` / `<job>.result`,
@@ -145,6 +148,8 @@ flags 11010101               # minimap chat topbar gameplayMessages boughtItems 
 encoder -vcodec h264_nvenc -preset p4 -rc vbr -cq 21 -b:v 0 -pix_fmt yuv420p   # flags for codec 3
 speed 1                      # playback speed while recording (0.125 .. 8, powers of two)
 offline 1                    # default: without Steam, close the "Connecting to Steam" popup (0 = leave it)
+offline_wait 20              # Steam running but not connected at the menu: wait this long, then close it too
+mute 1                       # mute the game's sound output while exporting (videos keep their sound)
 # clip <id> <replayFolder> <replayID> <startSeconds> <durationSeconds> [key=value ...]
 clip a Replay_2026_04_30_19_17_11 109775243519868624 106 13
 clip b Replay_2026_04_30_19_17_11 109775243519868624 113 2 camera=overview
@@ -154,7 +159,9 @@ clip d Replay_2026_04_18_14_34_34 109775242304916312 55 4 speed=0.25
 
 Steam doesn't have to be running: the DLL then closes the game's "Connecting to Steam" popup itself
 (offline mode, logged as `connection popup: running main.connectingAtStart = false`). Extra switches:
-`-nautswindow WxH`, `-nautshidden`, `-nautsnooffline`, `-nautsdiag` (logs every menu action as it runs).
+`-nautswindow WxH`, `-nautshidden`, `-nautsnooffline`, `-nautsofflinewait S`, `-nautsmute`, `-nautsdiag`
+(logs every menu action as it runs), `-nautsnoservers` (testing: the game behaves as if Steam can't reach its
+servers).
 
 The game writes `<job>.log` (progress, player names found, timings) and `<job>.result`
 (`done <id> <file>`, `fail <id> <reason>`, `info <id> bounds L R T B`, `exit`) and quits when done.

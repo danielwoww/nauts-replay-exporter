@@ -43,7 +43,7 @@ def running_queues() -> list[dict]:
 
 
 def start(count: int = 1, game_dir=None, wait: bool = True, log=print, window: str = "",
-          hidden: bool = False) -> list[dict]:
+          hidden: bool = False, offline_wait: int = 20) -> list[dict]:
     game = G.game_dir(game_dir)
     G.require_steam(log)
     G.install_exporter(game)
@@ -59,7 +59,7 @@ def start(count: int = 1, game_dir=None, wait: bool = True, log=print, window: s
         (q / "server.log").unlink(missing_ok=True)
         for old in q.glob("*.job"):                   # unfinished jobs of a previous server: don't re-run
             old.replace(old.with_name(old.name + ".stale"))
-        proc = start_game(game, "-nautsserver", str(q), *window_args(window, hidden))
+        proc = start_game(game, "-nautsserver", str(q), *window_args(window, hidden, offline_wait))
         servers.append({"index": i, "pid": proc.pid, "queue": str(q), "started": time.time()})
         log(f"server {i}: pid {proc.pid}, queue {q}")
         time.sleep(5)

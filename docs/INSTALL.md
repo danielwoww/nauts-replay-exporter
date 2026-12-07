@@ -1,5 +1,9 @@
 # Installing
 
+> **Just want to use it?** Download `Nauts Replay Exporter.exe` from the releases page and follow
+> [GUIDE.md](GUIDE.md): the app installs itself, finds the game, installs the exporter and fetches ffmpeg
+> with a few clicks. The rest of this page is the developer install (Python, building the DLL).
+
 ## Requirements
 
 * Windows, Awesomenauts from Steam (build 423 — the current "Version 5.0.1a"). Steam doesn't have to be
@@ -24,7 +28,8 @@ edit the `vcvarsall.bat` path in it for other editions.
 
 ## 2. Point the tool at the game
 
-The default game folder is `C:\Program Files (x86)\Steam\steamapps\common\Awesomenauts`. Otherwise pass
+The game folder is found automatically in the default Steam folder and in every other Steam library folder
+(`steamapps\libraryfolders.vdf`). Otherwise pass
 `--game-dir "D:\Games\Awesomenauts"` to every command or set the environment variable `NAUTS_GAME_DIR`.
 
 ```text
@@ -53,6 +58,7 @@ The game ships a 2015 ffmpeg that can only write MPEG-1. Give it a modern one:
 
 ```text
 python -m nautsexport ffmpeg install            # uses the ffmpeg on PATH, or --ffmpeg C:\path\ffmpeg.exe
+python -m nautsexport ffmpeg download           # or download the gyan.dev essentials build (~100 MB)
 ```
 
 This enables the x264 encoder options and the "custom" encoder. Details in [FFMPEG.md](FFMPEG.md).

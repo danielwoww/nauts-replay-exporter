@@ -23,7 +23,7 @@ from nautsexport import events as E
 from nautsexport import finders as F
 from nautsexport import game as G
 from nautsexport import jobs as J
-from nautsexport.replays import CHARACTERS, Replay, class_name
+from nautsexport.replays import Replay, class_name, display_name
 
 WINDOW_SIZES = ("", "1920x1080", "1600x900", "1280x720", "960x540", "640x360")
 RESOLUTIONS = ("3840x2160", "2560x1440", "2048x1152", "1920x1080", "1600x900", "1280x720",
@@ -126,13 +126,13 @@ def mmss(t: float) -> str:
 
 
 def character_label(cls: str) -> str:
-    """'Vampire' -> 'Vampire (ayla)' using the package's alias table."""
-    aliases = sorted({k for k, v in CHARACTERS.items() if v == cls})
-    return f"{cls} ({', '.join(aliases)})" if aliases else cls
+    """'Vampire' -> 'Ayla' (the in-game name; unknown classes stay as they are)."""
+    return display_name(cls)
 
 
 def label_to_class(label: str) -> str:
-    """Inverse of character_label; also accepts in-game names typed by the user ('ayla')."""
+    """Inverse of character_label; accepts in-game names ('Ayla', 'ayla'), internal names ('Vampire') and old
+    'Vampire (ayla)' labels."""
     label = label.strip()
     if not label:
         return ""
@@ -149,7 +149,7 @@ def replay_row(r: Replay) -> dict:
         "length": mmss(r.duration),
         "version": r.version,
         "player": lp.name if lp else "-",
-        "character": lp.class_name if lp else "-",
+        "character": display_name(lp.class_name) if lp else "-",
         "playable": "yes" if playable(r) else "no",
         "_sort": {"date": dt or datetime.min, "length": r.duration, "version": r.version},
     }
@@ -371,6 +371,8 @@ def closecall_details(m: dict) -> str:
     parts = [", ".join(m.get("kinds") or [])]
     if m.get("overkill") is not None:
         parts.append(f"overkill {m['overkill']:g}" + (" (unreliable)" if m["overkill"] < UNRELIABLE_OVERKILL else ""))
+    if m.get("victim_class"):
+        parts.append(display_name(m["victim_class"]))
     if m.get("victim_hp_before") is not None:
         parts.append(f"victim {m['victim_hp_before']:g}/{m.get('victim_maxhp') or '?'} HP")
     if m.get("player_hp") is not None:
@@ -385,7 +387,8 @@ def closecall_details(m: dict) -> str:
 # ---------------------------------------------------------------- close calls (analysis/closecall)
 CLOSECALL_KINDS = ("single", "just_enough", "low_hp_player", "skillshot_kill", "ability_kill")
 UNRELIABLE_OVERKILL = -10            # closecall.py: overkill < -10 -> hp_estimate_unreliable
-CLOSECALL_SCRIPT = Path(__file__).resolve().parent.parent / "analysis" / "closecall" / "closecall.py"
+CLOSECALL_SCRIPT = G.BUNDLE / "analysis" / "closecall" / "closecall.py"
+FROZEN = bool(getattr(sys, "frozen", False))      # the packaged app (PyInstaller)
 CLOSECALL_DATA = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "nautsexport" / "closecall"
 CLOSECALL_EXTRACT_JOBS = CLOSECALL_SCRIPT.parent / "runs" / "_extract"   # where the extractor's game job lives
 
@@ -406,7 +409,8 @@ def default_moments_path() -> Path | None:
 
 def closecall_command(action: str, cls: str = "Vampire", player: str = "", limit: int | None = None,
                       out: str | Path | None = None) -> list[str]:
-    cmd = [sys.executable, "-u", str(CLOSECALL_SCRIPT), action]
+    # the packaged app runs the script through its own .exe (see nauts_gui.main: --closecall)
+    cmd = [sys.executable, "--closecall", action] if FROZEN else [sys.executable, "-u", str(CLOSECALL_SCRIPT), action]
     if action == "extract":
         cmd += ["--class", cls or "Vampire"]
         if limit:
@@ -535,6 +539,7 @@ class GuiSettings:
     snapshot_at: float = 1.0
     window: str = ""            # "1280x720": windowed game at that size; "" = Config.txt
     hidden: bool = False        # hide the game window while exporting
+    mute: bool = True           # mute the game window's sound while exporting (the videos keep their sound)
     extra: list = field(default_factory=list)    # raw job directives, one per entry ("probe 1")
 
     @classmethod
@@ -577,7 +582,7 @@ class GuiSettings:
 
     def new_options(self) -> dict:
         """window / hidden / extra, only if this version of jobs.Settings has them."""
-        opts = {"window": self.window.strip(), "hidden": bool(self.hidden),
+        opts = {"window": self.window.strip(), "hidden": bool(self.hidden), "mute": bool(self.mute),
                 "extra": [ln.strip() for ln in self.extra if ln.strip() and not ln.strip().startswith("#")]}
         return {k: v for k, v in opts.items() if k in J.Settings.__dataclass_fields__}
 

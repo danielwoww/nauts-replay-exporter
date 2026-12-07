@@ -7,7 +7,9 @@
  *
  *     Awesomenauts.exe -nautsjob "C:\path\job.txt"        one job, then quit
  *     extra switches: -nautswindow 1280x720 (windowed, Config.txt untouched), -nautshidden (hide the window),
- *                     -nautsnooffline (= "offline 0", also for -nautsserver), -nautsdiag (log menu actions)
+ *                     -nautsnooffline (= "offline 0", also for -nautsserver), -nautsdiag (log menu actions),
+ *                     -nautsmute (mute the game's sound output; videos keep their sound),
+ *                     -nautsofflinewait <s> (= "offline_wait"), -nautsnoservers (testing: Steam "can't reach" its servers)
  *     Awesomenauts.exe -nautsserver "C:\path\queue"       stay running; process every <queue>\*.job
  *                                                          (oldest name first), then wait for more; a file
  *                                                          named "quit" in the queue stops the game
@@ -30,6 +32,9 @@
  *     encoder -vcodec h264_nvenc ...   replace the x264-high flags (codec 3 -> ffmpeg-gpl, .mp4), e.g. NVENC
  *     offline 0                  keep the "Connecting to Steam" popup (default 1: without a Steam login the DLL
  *                                closes it like the game's "Play offline" button, so it isn't recorded)
+ *     offline_wait 20            Steam running but the game not connected at "menu ready": wait this many
+ *                                seconds for its servers, then close the popup anyway (default 20)
+ *     mute 1                     mute the game window's sound while exporting (the recorded audio is kept)
  *     probe 1                    log camera values for 30 s after a replay loads (for development)
  *   Clips:
  *     clip <id> <replayFolder> <replayID> <startSeconds> <durationSeconds> [key=value ...]
@@ -40,7 +45,11 @@
  */
 #define _CRT_SECURE_NO_WARNINGS
 #define WIN32_LEAN_AND_MEAN
+#define COBJMACROS
+#define CINTERFACE
 #include <windows.h>
+#include <mmdeviceapi.h>
+#include <audiopolicy.h>
 #include <shellapi.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -144,6 +153,10 @@ static Clip   g_def;                         /* defaults for following clips */
 static char   g_jobPath[MAX_PATH], g_logPath[MAX_PATH], g_resPath[MAX_PATH], g_encDir[MAX_PATH];
 static int    g_probe;
 static int    g_offline = 1;                 /* close the connection popup when Steam isn't available ("offline 0" = off) */
+static int    g_offlineWait = 20;            /* seconds to wait for the game's servers when Steam is running */
+static int    g_mute;                        /* -nautsmute / "mute 1": mute the game's sound output */
+static int    g_muted;                       /* the mute currently applied (0/1) */
+static BOOL   g_noNet;                       /* -nautsnoservers: pretend Steam never reached its servers (testing) */
 static int    g_winW, g_winH;                /* -nautswindow WxH: windowed instead of the Config.txt mode */
 static BOOL   g_hidden;                      /* -nautshidden: hide the game window (rendering continues) */
 static char   g_encoderFlags[512];           /* "encoder <flags>": replaces the x264-high flags (codec 3) */
@@ -219,6 +232,8 @@ static BOOL load_job(void) {
         char *rest = p + strlen(key); while (*rest == ' ') rest++;
         if (!strcmp(key, "probe")) g_probe = atoi(rest);
         else if (!strcmp(key, "offline")) g_offline = atoi(rest);
+        else if (!strcmp(key, "offline_wait")) g_offlineWait = atoi(rest);
+        else if (!strcmp(key, "mute")) g_mute = atoi(rest);
         else if (!strcmp(key, "encoder")) snprintf(g_encoderFlags, sizeof g_encoderFlags, "%s", rest);
         else if (!strcmp(key, "position")) sscanf(rest, "%f %f %f", &g_def.x, &g_def.y, &g_def.zoom);
         else if (!strcmp(key, "clip") && g_nclips < 8192) {
@@ -555,6 +570,101 @@ static BOOL close_connection_popup(void) {
     return FALSE;
 }
 
+/* The "Network" menu variables (struct = *(menu manager + 0xe0), recomputed every frame by 0x60c980):
+   +0x14 isConnectedToCloud. 1 = connected, 0 = not (yet), -1 = unknown. */
+static int net_connected(void) {
+    char *mm = *(char **)VA(A_MENU_SINGLETON);
+    unsigned char *nv = mm && readable(mm + 0xe0, 4) ? *(unsigned char **)(mm + 0xe0) : NULL;
+    if (!nv || !readable(nv, 0x30)) return -1;
+    return nv[0x14] != 0;
+}
+
+/* -nautsnoservers (testing): Steam's "servers connected" callback (id 101, 0x5273a0: mov byte [ecx+0x2c], 1)
+   stores 0 instead, as if Steam couldn't reach its servers. (Failing the game's own sockets doesn't do it:
+   the game connects through the Steam client.) */
+#define A_SERVERS_CONNECTED_CB 0x5273a0
+#define A_LOGGED_ON_AT_START   0x527138       /* mov eax, 1 after SteamUser()->BLoggedOn(): +0x2c at start-up */
+
+/* ---------------------------------------------------------------- mute (-nautsmute / "mute 1")
+   Mutes this process's audio session on every playback device (the per-app switch in the Windows volume
+   mixer). The game renders the video's sound itself and pipes it to ffmpeg, so the recording keeps it.
+   Windows remembers per-app volume, so the DLL unmutes again when it exits; a marker file covers crashes
+   and killed instances: the next start of the game (exporting or not) unmutes it. */
+static const GUID MY_CLSID_MMDeviceEnumerator = {0xBCDE0395, 0xE52F, 0x467C, {0x8E, 0x3D, 0xC4, 0x57, 0x92, 0x91, 0x69, 0x2E}};
+static const GUID MY_IID_IMMDeviceEnumerator = {0xA95664D2, 0x9614, 0x4F35, {0xA7, 0x46, 0xDE, 0x8D, 0xB6, 0x36, 0x17, 0xE6}};
+static const GUID MY_IID_IAudioSessionManager = {0xBFA971F1, 0x4D5E, 0x40BB, {0x93, 0x5E, 0x96, 0x70, 0x39, 0xBF, 0xBE, 0xE4}};
+static char g_muteFlag[MAX_PATH];
+static void mute_flag_path(void) {
+    char base[MAX_PATH];
+    if (!GetEnvironmentVariableA("LOCALAPPDATA", base, MAX_PATH)) { g_muteFlag[0] = 0; return; }
+    snprintf(g_muteFlag, MAX_PATH, "%s\\nautsexport", base);
+    CreateDirectoryA(g_muteFlag, NULL);
+    snprintf(g_muteFlag, MAX_PATH, "%s\\nautsexport\\muted_%lu.flag", base, GetCurrentProcessId());
+}
+static int set_session_mute(BOOL on) {        /* returns the number of devices changed */
+    HRESULT hi = CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    IMMDeviceEnumerator *en = NULL; IMMDeviceCollection *col = NULL; UINT n = 0; int changed = 0;
+    if (SUCCEEDED(CoCreateInstance(&MY_CLSID_MMDeviceEnumerator, NULL, CLSCTX_ALL, &MY_IID_IMMDeviceEnumerator, (void **)&en))
+        && SUCCEEDED(IMMDeviceEnumerator_EnumAudioEndpoints(en, eRender, DEVICE_STATE_ACTIVE, &col))
+        && SUCCEEDED(IMMDeviceCollection_GetCount(col, &n))) {
+        for (UINT i = 0; i < n; i++) {
+            IMMDevice *dev = NULL; IAudioSessionManager *sm = NULL; ISimpleAudioVolume *vol = NULL;
+            if (SUCCEEDED(IMMDeviceCollection_Item(col, i, &dev))
+                && SUCCEEDED(IMMDevice_Activate(dev, &MY_IID_IAudioSessionManager, CLSCTX_ALL, NULL, (void **)&sm))
+                && SUCCEEDED(IAudioSessionManager_GetSimpleAudioVolume(sm, NULL, FALSE, &vol))
+                && SUCCEEDED(ISimpleAudioVolume_SetMute(vol, on, NULL))) changed++;
+            if (vol) ISimpleAudioVolume_Release(vol);
+            if (sm) IAudioSessionManager_Release(sm);
+            if (dev) IMMDevice_Release(dev);
+        }
+    }
+    if (col) IMMDeviceCollection_Release(col);
+    if (en) IMMDeviceEnumerator_Release(en);
+    if (SUCCEEDED(hi)) CoUninitialize();
+    return changed;
+}
+static DWORD WINAPI mute_thread(LPVOID on) {  /* COM on its own thread: never disturbs the game's apartment */
+    int n = set_session_mute((BOOL)(uintptr_t)on);
+    if (g_logPath[0]) xlog("sound output %s on %d playback device(s)", on ? "muted" : "unmuted", n);
+    return 0;
+}
+static void apply_mute(BOOL wait) {
+    if (g_mute == g_muted) return;
+    g_muted = g_mute;
+    if (!g_muteFlag[0]) mute_flag_path();
+    if (g_muteFlag[0]) {
+        if (g_muted) { FILE *f = fopen(g_muteFlag, "w"); if (f) fclose(f); }
+        else DeleteFileA(g_muteFlag);
+    }
+    HANDLE t = CreateThread(NULL, 0, mute_thread, (LPVOID)(uintptr_t)g_muted, 0, NULL);
+    if (t) { if (wait) WaitForSingleObject(t, 3000); CloseHandle(t); }
+}
+/* a previous instance that muted and then crashed or was killed: unmute (runs in every game start) */
+static DWORD WINAPI unmute_leftovers(LPVOID unused) {
+    (void)unused;
+    char base[MAX_PATH], pat[MAX_PATH], path[MAX_PATH]; WIN32_FIND_DATAA fd; BOOL any = FALSE;
+    if (!GetEnvironmentVariableA("LOCALAPPDATA", base, MAX_PATH)) return 0;
+    snprintf(pat, MAX_PATH, "%s\\nautsexport\\muted_*.flag", base);
+    HANDLE h = FindFirstFileA(pat, &fd);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    do {
+        DWORD pid = strtoul(fd.cFileName + 6, NULL, 10);
+        HANDLE p = OpenProcess(SYNCHRONIZE, FALSE, pid);
+        BOOL alive = p && WaitForSingleObject(p, 0) == WAIT_TIMEOUT;
+        if (p) CloseHandle(p);
+        if (alive || pid == GetCurrentProcessId()) continue;          /* still exporting (or this instance) */
+        snprintf(path, MAX_PATH, "%s\\nautsexport\\%s", base, fd.cFileName);
+        DeleteFileA(path); any = TRUE;
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+    if (any && !g_mute) {
+        set_session_mute(FALSE);
+        Sleep(20000);                           /* again once the game's sound is running */
+        if (!g_mute) set_session_mute(FALSE);
+    }
+    return 0;
+}
+
 static BOOL search_and_watch(const char *replayId) {
     void *b = browser();
     if (!b) return FALSE;
@@ -653,7 +763,7 @@ static BOOL temp_files_exist(const char *folder) {
 }
 
 /* ---------------------------------------------------------------- job state machine (game thread) */
-enum { S_WAIT_MENU, S_OFFLINE, S_LOAD, S_WAIT_HUD, S_SETTLE, S_FOLLOW, S_EXPORT, S_WAIT_ENC, S_NEXT, S_DONE, S_QUIT, S_IDLE, S_OFFLINE_SETTLE };
+enum { S_WAIT_MENU, S_OFFLINE_WAIT, S_OFFLINE, S_LOAD, S_WAIT_HUD, S_SETTLE, S_FOLLOW, S_EXPORT, S_WAIT_ENC, S_NEXT, S_DONE, S_QUIT, S_IDLE, S_OFFLINE_SETTLE };
 static int   g_state = S_WAIT_MENU;
 static DWORD g_t0, g_frames, g_lastBeat, g_menuSeen;
 static int   g_retried;
@@ -722,13 +832,31 @@ static void on_frame(void) {
         if (b && !g_menuSeen) { g_menuSeen = GetTickCount(); xlog("menu objects exist - waiting for the menu to settle"); }
         if (g_menuSeen && GetTickCount() - g_menuSeen > 12000) {
             xlog("menu ready");
-            xlog("Steam %s", steam_initialised() ? "initialised" : "not available (SteamAPI_Init failed)");
-            if (g_offline && !steam_initialised() && g_entryTramp) { enter(S_OFFLINE); break; }
+            xlog("Steam %s, game servers %s", steam_initialised() ? "initialised" : "not available (SteamAPI_Init failed)",
+                 net_connected() == 1 ? "connected" : net_connected() == 0 ? "not connected" : "unknown");
+            apply_mute(FALSE);
+            if (g_offline && g_entryTramp) {
+                if (!steam_initialised()) { enter(S_OFFLINE); break; }
+                if (net_connected() != 1) {
+                    xlog("Steam is running but the game isn't connected to its servers - waiting up to %d s", g_offlineWait);
+                    enter(S_OFFLINE_WAIT); break;
+                }
+            }
             reload_replays_from_disk(b);
             enter(g_serverDir[0] ? S_IDLE : S_LOAD);
         } else if (elapsed() > 300000) { xlog("menu never became ready"); result("error menu-timeout"); enter(S_QUIT); }
         break;
     }
+    case S_OFFLINE_WAIT:                             /* Steam is up: give the game's servers some time */
+        if (net_connected() == 1) {
+            xlog("game servers connected after %lu s", elapsed() / 1000);
+            reload_replays_from_disk(browser());
+            enter(g_serverDir[0] ? S_IDLE : S_LOAD);
+        } else if (elapsed() > (DWORD)g_offlineWait * 1000) {
+            xlog("game servers didn't answer within %d s - closing the connection popup (offline mode)", g_offlineWait);
+            enter(S_OFFLINE);
+        }
+        break;
     case S_OFFLINE:                                  /* close the "Connecting to Steam" popup */
         if (close_connection_popup()) { enter(S_OFFLINE_SETTLE); break; }
         if (elapsed() > 15000) {
@@ -845,6 +973,7 @@ static void on_frame(void) {
         if (elapsed() < 1000) break;
         g_t0 = GetTickCount();
         if (take_next_job()) {
+            apply_mute(FALSE);
             void *b = browser();
             if (b) reload_replays_from_disk(b);          /* pick up replays recorded since the last job */
             g_loadedFolder[0] = 0;                        /* always (re)load the first replay of a job */
@@ -854,6 +983,7 @@ static void on_frame(void) {
     case S_QUIT:
         if (!g_serverDir[0] || g_jobActive) result("exit");
         xlog("exiting game");
+        g_mute = 0; apply_mute(TRUE);
         ExitProcess(0);
         break;
     }
@@ -869,6 +999,8 @@ static BOOL parse_cmdline(void) {
             ok = TRUE;
         } else if (!_wcsicmp(argv[i], L"-nautswindow")) {
             swscanf(argv[i + 1], L"%dx%d", &g_winW, &g_winH);
+        } else if (!_wcsicmp(argv[i], L"-nautsofflinewait")) {
+            g_offlineWait = _wtoi(argv[i + 1]);
         } else if (!_wcsicmp(argv[i], L"-nautsserver")) {
             WideCharToMultiByte(CP_ACP, 0, argv[i + 1], -1, g_serverDir, MAX_PATH, NULL, NULL);
             ok = TRUE;
@@ -878,6 +1010,8 @@ static BOOL parse_cmdline(void) {
         else if (!_wcsicmp(argv[i], L"-nautsoffline")) g_offline = 1;
         else if (!_wcsicmp(argv[i], L"-nautsnooffline")) g_offline = 0;
         else if (!_wcsicmp(argv[i], L"-nautsdiag")) g_diag = TRUE;
+        else if (!_wcsicmp(argv[i], L"-nautsmute")) g_mute = 1;
+        else if (!_wcsicmp(argv[i], L"-nautsnoservers")) g_noNet = TRUE;
     LocalFree(argv);
     return ok;
 }
@@ -925,6 +1059,16 @@ static void activate(void) {
     if (g_winW > 0 && g_winH > 0)
         g_realSetVideoMode = (void *(__cdecl *)(int, int, int, unsigned))patch_iat("SDL.dll", "SDL_SetVideoMode", (void *)fake_SetVideoMode);
     patch_iat("KERNEL32.dll", "OpenMutexW", (void *)fake_OpenMutexW);
+    if (g_noNet) {
+        static const unsigned char cb[] = {0xC6, 0x41, 0x2C, 0x01}, zero[] = {0};
+        if (!memcmp((void *)VA(A_SERVERS_CONNECTED_CB), cb, 4)) {
+            patch_bytes(VA(A_SERVERS_CONNECTED_CB) + 3, zero, 1);
+            xlog("test: Steam's servers-connected callback is ignored (-nautsnoservers)");
+        }
+        static const unsigned char mov1[] = {0xB8, 0x01, 0x00, 0x00, 0x00};
+        if (!memcmp((void *)VA(A_LOGGED_ON_AT_START), mov1, 5)) patch_bytes(VA(A_LOGGED_ON_AT_START) + 1, zero, 1);
+    }
+    apply_mute(FALSE);
     static const unsigned char ret[] = {0xC3};                /* export runs never write the save game, */
     patch_bytes(VA(A_SAVEGAME_SAVE), ret, 1);                 /* so parallel instances can't corrupt it */
     static const unsigned char ret4[] = {0xC2, 0x04, 0x00};   /* never show the "recording finished" popup: */
@@ -945,7 +1089,10 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r) {
     (void)r;
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(h);
-        if (parse_cmdline()) activate();
+        BOOL active = parse_cmdline();
+        HANDLE t = CreateThread(NULL, 0, unmute_leftovers, NULL, 0, NULL);   /* runs after the loader lock */
+        if (t) CloseHandle(t);
+        if (active) activate();
     }
     return TRUE;
 }

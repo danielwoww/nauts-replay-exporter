@@ -19,6 +19,22 @@ python gui\nauts_gui.py --autoclose 5        # open the normal window and close 
 The script adds the repository root to `sys.path` itself, so no install is needed. Steam doesn't have to
 be running (exports use offline mode then); the status bar shows whether it is.
 
+**Packaged app.** `python installer\build_app.py` (needs `pip install pyinstaller`) builds
+`dist\Nauts Replay Exporter.exe`: the GUI, the package, the exporter DLL and the close-call script in one
+file. Started from anywhere but `%LOCALAPPDATA%\Programs\Nauts Replay Exporter` it offers to install itself
+there (Start-menu and desktop shortcuts, an "Installed apps" entry whose Uninstall runs `--uninstall`);
+see `setup_app.py`. Extra entry points of the .exe: `--cli <nautsexport command>` (the command-line tool) and
+`--closecall extract|analyze ...` (used by the GUI's close-call buttons). The user guide with screenshots is
+[docs/GUIDE.md](../docs/GUIDE.md).
+
+**Setup window** (*Setup...* button; opens by itself when the exporter or a full ffmpeg is missing): finds
+the game (also in other Steam library folders), installs/removes the exporter DLL, downloads ffmpeg
+(gyan.dev "essentials" build) or uses a picked `ffmpeg.exe`. If the chosen quality isn't available on the
+PC (e.g. `nvenc` without an NVIDIA card), the GUI switches to the best one that is and says so in the log.
+
+**Character names** are shown as the game shows them (Ayla, Sheriff Lonestar, ...); the internal class
+names from the replay files (Vampire, Cowboy, ...) are still accepted when typed.
+
 ## Features
 
 **Toolbar / status bar.** Game folder (Browse..., Reload replays). The status bar shows whether the game
@@ -83,7 +99,8 @@ fps 24/30/60, resolution (the in-game list), camera, slow motion / speed (`SPEED
 `overview`. Any other camera overrides all clips, like `export --camera`. x/y/zoom are enabled only for
 `position`. *Snapshot PNG at S s* adds a PNG to each clip (like `--snapshot`). *Game window*
 (`Settings.window`, e.g. 1280x720; empty = the game's Config.txt mode) and *hidden* (`Settings.hidden`);
-both are also passed to `server.start`. *Extra job lines* (`Settings.extra`): advanced raw job
+both are also passed to `server.start`. *mute game sound* (`Settings.mute`, on by default in the GUI) mutes
+the game's speaker output while exporting; the videos keep their sound. *Extra job lines* (`Settings.extra`): advanced raw job
 directives, one per line (e.g. `probe 1`); lines starting with `#` are ignored.
 
 * Presets are saved as JSON in `%APPDATA%\nautsexport\gui_presets\`. The last-used settings are kept

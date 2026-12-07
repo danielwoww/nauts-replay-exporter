@@ -77,7 +77,8 @@ def cmd_export(args):
                    encoder_flags=args.encoder_flags or "", camera=args.camera or "follow",
                    flags={k: getattr(args, k) for k in J.CHECKBOXES}, convert=args.convert, crf=args.crf,
                    output=out, workers=args.workers, server=args.server, game=args.game_dir,
-                   window=args.window or "", hidden=args.hidden)
+                   window=args.window or "", hidden=args.hidden, mute=args.mute_game,
+                   offline_wait=args.offline_wait)
     if not clips:
         print("nothing to export"); return
     if G.is_running() and not args.server:
@@ -102,13 +103,14 @@ def cmd_status(args):
     print(f"steam:        {'running' if G.steam_running() else 'not running (exports use offline mode)'}")
     print(f"ffmpeg:       {json.dumps(G.ffmpeg_status(game))}")
     print(f"replays:      {sum(1 for _ in iter_replays(G.replays_dir(game), G.PLAYABLE_VERSIONS))} playable "
-          f"(versions 414-423)")
+          f"(versions 412, 414-423)")
 
 
 def cmd_server(args):
     from . import server
     if args.action == "start":
-        server.start(args.count, args.game_dir, window=args.window or "", hidden=args.hidden)
+        server.start(args.count, args.game_dir, window=args.window or "", hidden=args.hidden,
+                     offline_wait=args.offline_wait)
     elif args.action == "stop":
         server.stop()
     for st in server.status():
@@ -119,6 +121,9 @@ def cmd_ffmpeg(args):
     game = G.game_dir(args.game_dir)
     if args.action == "install":
         print("installed", G.install_ffmpeg(game, args.ffmpeg))
+    elif args.action == "download":
+        print(f"downloading {G.FFMPEG_DOWNLOAD_URL} (about 100 MB) ...")
+        print("installed", G.download_ffmpeg(game, progress=lambda d, t: print(f"\r{d // 1048576} MB", end="")))
     elif args.action == "remove":
         G.remove_ffmpeg(game); print("removed; the game falls back to its bundled MPEG-1-only ffmpeg")
     elif args.action == "custom":
@@ -130,7 +135,7 @@ def cmd_ffmpeg(args):
 # ---------------------------------------------------------------- parser
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="nautsexport", description="Headless Awesomenauts replay exporter")
-    ap.add_argument("--game-dir", help=f"game folder (default {G.DEFAULT_GAME_DIR} or $NAUTS_GAME_DIR)")
+    ap.add_argument("--game-dir", help="game folder (default: $NAUTS_GAME_DIR, else found in the Steam library folders)")
     ap.add_argument("--all-versions", action="store_true",
                     help="also list replays from other game builds (they can't be exported)")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -162,6 +167,10 @@ def main(argv=None):
     p.add_argument("--window", metavar="WxH", help="run the game windowed at this size, e.g. 1280x720 "
                    "(videos keep --resolution; Config.txt is not changed)")
     p.add_argument("--hidden", action="store_true", help="hide the game window while exporting")
+    p.add_argument("--mute-game", action="store_true", help="mute the game's sound while exporting "
+                   "(the videos keep their sound; use --no-sound to leave it out of the videos)")
+    p.add_argument("--offline-wait", type=int, default=20, metavar="S", help="Steam running but the game's "
+                   "servers not answering: wait this long, then export in offline mode (default 20)")
     g = p.add_argument_group("what to track")
     g.add_argument("--track-player", help="follow this player name in every clip")
     g.add_argument("--track-character", help="follow whoever plays this character (e.g. ayla)")
@@ -203,10 +212,13 @@ def main(argv=None):
     p.add_argument("--count", type=int, default=1, help="number of server instances")
     p.add_argument("--window", metavar="WxH", help="run the servers windowed at this size")
     p.add_argument("--hidden", action="store_true", help="hide the server windows")
+    p.add_argument("--offline-wait", type=int, default=20, metavar="S", help="Steam running but the game's "
+                   "servers not answering: wait this long, then continue in offline mode (default 20)")
     p.set_defaults(f=cmd_server)
 
     p = sub.add_parser("ffmpeg", help="manage the ffmpeg the in-game encoder uses")
-    p.add_argument("action", choices=["status", "install", "remove", "custom"])
+    p.add_argument("action", choices=["status", "install", "download", "remove", "custom"],
+                   help="download = fetch the gyan.dev 'essentials' build (~100 MB) and install it")
     p.add_argument("--ffmpeg", help="ffmpeg.exe to install (default: the one on PATH)")
     p.add_argument("--flags", help='for "custom": encoder flags, e.g. "-vcodec h264_nvenc -cq 19" (omit to remove)')
     p.set_defaults(f=cmd_ffmpeg)

@@ -16,16 +16,65 @@ from datetime import datetime
 from pathlib import Path
 from typing import Iterator
 
-# in-game names -> internal class names used in Replays.info (extend as needed)
-CHARACTERS = {
-    "ayla": "Vampire", "lonestar": "Cowboy", "froggy": "Dasher", "froggyg": "Dasher", "leon": "Chameleon",
-    "clunk": "Tank",
+# internal class names (Replays.info) -> (full name, short name), read from the game's own localization
+# (NameChar<Class> / NameChar<Class>_Short, build 423)
+DISPLAY_NAMES = {
+    "Assassin": ("Penny Fox", "Penny"),
+    "Bird": ("Vinnie & Spike", "Vinnie & Spike"),
+    "Blazer": ("Coco Nebulon", "Coco"),
+    "Blinker": ("Nibbs", "Nibbs"),
+    "Boizor": ("Max Focus", "Max Focus"),
+    "Brute": ("Skølldir", "Skølldir"),
+    "Butterfly": ("Genji", "Genji"),
+    "Captain": ("Admiral Swiggins", "Swiggins"),
+    "Chameleon": ("Leon Chameleon", "Leon"),
+    "Commando": ("Ted McPain", "Ted"),
+    "Cowboy": ("Sheriff Lonestar", "Lonestar"),
+    "Crawler": ("Ksenia", "Ksenia"),
+    "Crumple": ("Samuel 'Deadlift' Gaines", "Deadlift"),
+    "Dasher": ("Froggy G", "Froggy G"),
+    "Ellipto": ("Professor Yoolip", "Yoolip"),
+    "Gantlet": ("Qi'Tara", "Qi'Tara"),
+    "Gladiator": ("Snork Gunk", "Snork"),
+    "Heavy": ("Derpl Zork", "Derpl"),
+    "Hunter": ("Raelynn", "Raelynn"),
+    "Hyper": ("Chucho Krokk", "Chucho"),
+    "Jetter": ("Yuri", "Yuri"),
+    "Maw": ("Gnaw", "Gnaw"),
+    "Paladin": ("Scoop", "Scoop"),
+    "Poacher": ("Smiles", "Smiles"),
+    "Rascal": ("Dizzy", "Dizzy"),
+    "Shaman": ("Skree", "Skree"),
+    "Shifter": ("Ix the Interloper", "Ix"),
+    "Spy": ("Sentry X-58", "Sentry"),
+    "Summoner": ("Voltar", "Voltar"),
+    "Tank": ("Clunk", "Clunk"),
+    "Vampire": ("Ayla", "Ayla"),
+    "Wakuwaku": ("Commander Rocket", "CMDR Rocket"),
+    "Warrior": ("Jimmy and the LUX5000", "Jimmy"),
+    "Wozzle": ("Rocco", "Rocco"),
 }
 
 
+def _norm(name: str) -> str:
+    return re.sub(r"[^0-9a-zà-ÿø]", "", name.lower())
+
+
+# every way to type a character -> internal class name: 'ayla', 'Sheriff Lonestar', 'froggyg', 'Vampire', ...
+CHARACTERS = {_norm(alias): cls for cls, (full, short) in DISPLAY_NAMES.items() for alias in (cls, full, short)}
+CHARACTERS.update({"froggy": "Dasher", "qitara": "Gantlet", "cmdrrocket": "Wakuwaku", "jimmy": "Warrior",
+                   "deadlift": "Crumple", "skolldir": "Brute", "vinnie": "Bird", "spike": "Bird"})
+
+
+def display_name(cls: str, short: bool = False) -> str:
+    """'Vampire' -> 'Ayla'; unknown classes pass through unchanged."""
+    names = DISPLAY_NAMES.get(cls)
+    return (names[1] if short else names[0]) if names else cls
+
+
 def class_name(character: str) -> str:
-    """'ayla' -> 'Vampire'; internal names pass through unchanged."""
-    return CHARACTERS.get(character.lower().replace(" ", ""), character)
+    """'ayla' / 'Ayla' / 'Sheriff Lonestar' -> internal class name; unknown names pass through unchanged."""
+    return CHARACTERS.get(_norm(character), character)
 
 
 @dataclass

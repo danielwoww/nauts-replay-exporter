@@ -29,8 +29,11 @@ from tkinter import filedialog, messagebox, ttk            # noqa: E402
 from nautsexport import game as G                          # noqa: E402
 from nautsexport import jobs as J                          # noqa: E402
 from nautsexport import server as S                        # noqa: E402
+from nautsexport.replays import DISPLAY_NAMES, display_name  # noqa: E402
 
 import core as C                                           # noqa: E402
+import setup_app as SA                                     # noqa: E402
+from nautsexport import __version__                        # noqa: E402
 
 CHECK, UNCHECK = "☑", "☐"
 INSERT_CHUNK = 1500                                        # Treeview rows inserted per UI tick
@@ -168,7 +171,7 @@ class App:
         self.q: queue.Queue = queue.Queue()
         self.callback_errors: list[str] = []
         root.report_callback_exception = self._callback_error
-        root.title("Awesomenauts replay exporter")
+        root.title(f"{SA.APP_NAME} {__version__} (unofficial Awesomenauts replay exporter)")
         root.geometry("1360x880")
         root.minsize(1000, 640)
 
@@ -199,6 +202,8 @@ class App:
         self._build_statusbar()
         self._poll()
         self._server_tick()
+        self.setup_win = None
+        self.auto_setup = load_on_start          # open the setup window if something is missing (first status)
         self.refresh_status()
         if load_on_start:
             self.load_replays()
@@ -268,6 +273,7 @@ class App:
         ttk.Entry(f, textvariable=self.game_var, width=70).pack(side="left", padx=4, fill="x", expand=True)
         ttk.Button(f, text="Browse...", command=self.browse_game).pack(side="left")
         ttk.Button(f, text="Reload replays", command=self.apply_game_dir).pack(side="left", padx=4)
+        ttk.Button(f, text="Setup...", command=self.open_setup).pack(side="left")
 
     def _build_statusbar(self):
         f = ttk.Frame(self.root, relief="sunken", padding=(4, 1))
@@ -312,6 +318,35 @@ class App:
             return
         self.st_dll.config(text="exporter DLL: " + ("installed" if info["exporter"] else "not installed (installs on export)"))
         self.st_ffmpeg.config(text="ffmpeg: " + info["ffmpeg_text"])
+        self._fit_quality(info)
+        if self.auto_setup:
+            self.auto_setup = False
+            if not info["exporter"] or not (info.get("ffmpeg") or {}).get("gpl_ffmpeg"):
+                self.open_setup()
+
+    def _fit_quality(self, info):
+        """Pick a quality this PC's encoder supports (nvenc needs an NVIDIA card + a full ffmpeg)."""
+        fs = info.get("ffmpeg") or {}
+        q = self.v["quality"].get()
+        ok = {"nvenc": fs.get("nvenc"), "x264-high": fs.get("libx264"), "x264-average": fs.get("libx264")}.get(q, True)
+        if not ok:
+            new = SA.best_quality("nvenc" if fs.get("nvenc") else "x264" if fs.get("libx264") else "mpeg")
+            self.v["quality"].set(new)
+            if new.startswith("mpeg") and not (fs.get("gpl_ffmpeg")):
+                self.v["convert"].set("none")
+            self.log(f"quality '{q}' isn't available on this PC - using '{new}' (Setup... can add a better encoder)")
+
+    def open_setup(self):
+        if self.setup_win and self.setup_win.winfo_exists():
+            self.setup_win.lift(); return
+        self.setup_win = SA.SetupWindow(self.root, self.game, on_done=self._setup_done)
+
+    def _setup_done(self, game):
+        if game and game != self.game:
+            self.game_var.set(str(game))
+            self.apply_game_dir()
+        else:
+            self.refresh_status()
 
     def set_msg(self, text):
         self.st_msg.config(text=text)
@@ -404,7 +439,7 @@ class App:
         d = C.distinct(rs)
         self.cb_map.config(values=[""] + d["maps"])
         self.cb_version.config(values=[""] + [str(v) for v in d["versions"]])
-        labels = [""] + [C.character_label(c) for c in d["classes"]]
+        labels = [""] + sorted(C.character_label(c) for c in d["classes"])
         self.cb_char.config(values=labels)
         self.mq_char_cb.config(values=labels)
         n_play = sum(1 for r in rs if C.playable(r))
@@ -528,7 +563,7 @@ class App:
                          for k in C.CLOSECALL_KINDS}
         self.cc_unreliable = tk.BooleanVar(value=False)
         self.cc_pre = tk.DoubleVar(value=6.0); self.cc_post = tk.DoubleVar(value=3.0)
-        self.cc_class = tk.StringVar(value="Vampire"); self.cc_limit = tk.StringVar(value="")
+        self.cc_class = tk.StringVar(value="Ayla"); self.cc_limit = tk.StringVar(value="")
         r0 = ttk.Frame(f); r0.pack(fill="x")
         ttk.Label(r0, text="moments.json").pack(side="left")
         ttk.Entry(r0, textvariable=self.cc_path, width=48).pack(side="left", padx=2, fill="x", expand=True)
@@ -544,8 +579,8 @@ class App:
         ttk.Label(r1, text="post s").pack(side="left")
         ttk.Spinbox(r1, from_=0, to=60, textvariable=self.cc_post, width=4).pack(side="left", padx=2)
         r2 = ttk.Frame(f); r2.pack(fill="x", pady=(4, 0))
-        ttk.Label(r2, text="Extract records: class").pack(side="left")
-        ttk.Combobox(r2, textvariable=self.cc_class, width=12, values=["Vampire"]).pack(side="left", padx=2)
+        ttk.Label(r2, text="Extract records: character").pack(side="left")
+        ttk.Combobox(r2, textvariable=self.cc_class, width=16, values=sorted(display_name(c) for c in DISPLAY_NAMES)).pack(side="left", padx=2)
         ttk.Label(r2, text="limit").pack(side="left")
         ttk.Entry(r2, textvariable=self.cc_limit, width=5).pack(side="left", padx=(2, 4))
         ttk.Label(r2, text="(player = 'Track player' above)").pack(side="left", padx=(0, 6))
@@ -810,10 +845,11 @@ class App:
             "resolution": tk.StringVar(value=d.resolution), "camera": tk.StringVar(value=d.camera),
             "x": tk.StringVar(), "y": tk.StringVar(), "zoom": tk.StringVar(),
             "speed": tk.StringVar(value=f"{d.speed:g}"), "convert": tk.StringVar(value=d.convert),
-            "crf": tk.IntVar(value=d.crf), "output": tk.StringVar(value=str(Path.cwd() / "clips")),
+            "crf": tk.IntVar(value=d.crf), "output": tk.StringVar(value=str(SA.default_output_dir())),
             "workers": tk.IntVar(value=d.workers), "server": tk.BooleanVar(value=d.server),
             "snapshot": tk.BooleanVar(value=d.snapshot), "snapshot_at": tk.StringVar(value=f"{d.snapshot_at:g}"),
             "window": tk.StringVar(value=d.window), "hidden": tk.BooleanVar(value=d.hidden),
+            "mute": tk.BooleanVar(value=d.mute),
         }
         self.v_flags = {k: tk.BooleanVar(value=J.DEFAULT_FLAGS[k]) for k in J.CHECKBOXES}
 
@@ -866,8 +902,10 @@ class App:
         lab("Workers", row); ttk.Spinbox(left, from_=1, to=3, textvariable=self.v["workers"], width=4).grid(row=row, column=1, sticky="w"); row += 1
         lab("Game window", row)
         ttk.Combobox(left, textvariable=self.v["window"], values=list(C.WINDOW_SIZES), width=11).grid(row=row, column=1, sticky="w")
-        ttk.Checkbutton(left, text="hidden", variable=self.v["hidden"]).grid(row=row, column=2, columnspan=2, sticky="w"); row += 1
-        ttk.Label(left, text="  (window size empty = the game's Config.txt mode)").grid(row=row, column=0, columnspan=4, sticky="w"); row += 1
+        hm = ttk.Frame(left); hm.grid(row=row, column=2, columnspan=2, sticky="w"); row += 1
+        ttk.Checkbutton(hm, text="hidden", variable=self.v["hidden"]).pack(side="left")
+        ttk.Checkbutton(hm, text="mute game sound", variable=self.v["mute"]).pack(side="left", padx=(8, 0))
+        ttk.Label(left, text="  (window size empty = the game's Config.txt mode; muting keeps the videos' sound)").grid(row=row, column=0, columnspan=4, sticky="w"); row += 1
         lab("Extra job lines", row)
         self.extra_text = tk.Text(left, height=3, width=34, font=("Consolas", 9))
         self.extra_text.grid(row=row, column=1, columnspan=3, sticky="ew", pady=2); row += 1
@@ -948,7 +986,7 @@ class App:
                              convert=self.v["convert"].get(), output=self.v["output"].get().strip(),
                              server=bool(self.v["server"].get()), snapshot=bool(self.v["snapshot"].get()),
                              snapshot_at=snap_at, window=self.v["window"].get().strip(),
-                             hidden=bool(self.v["hidden"].get()),
+                             hidden=bool(self.v["hidden"].get()), mute=bool(self.v["mute"].get()),
                              extra=[ln for ln in self.extra_text.get("1.0", "end").splitlines() if ln.strip()], **ints)
 
     def set_gui_settings(self, s: C.GuiSettings):
@@ -964,6 +1002,7 @@ class App:
         for k, var in self.v_flags.items():
             var.set(bool(s.flags.get(k, J.DEFAULT_FLAGS[k])))
         self.v["window"].set(s.window or ""); self.v["hidden"].set(bool(s.hidden))
+        self.v["mute"].set(bool(getattr(s, "mute", True)))
         self.extra_text.delete("1.0", "end")
         if s.extra:
             self.extra_text.insert("1.0", "\n".join(s.extra))
@@ -1279,7 +1318,46 @@ def selftest(game_dir=None) -> int:
     return 0 if ok else 1
 
 
+def _attach_stdout():
+    """The packaged app has no console: write to the pipe/handles the parent process gave us, if any."""
+    if sys.stdout is not None:
+        return
+    import ctypes
+    import msvcrt
+    for n, attr in ((-11, "stdout"), (-12, "stderr")):
+        h = ctypes.windll.kernel32.GetStdHandle(n)
+        if h and h != -1:
+            try:
+                setattr(sys, attr, open(msvcrt.open_osfhandle(h, 0), "w", buffering=1, encoding="utf-8",
+                                        errors="replace"))
+            except OSError:
+                pass
+
+
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["--closecall"]:              # packaged app: run the close-call script (see core)
+        _attach_stdout()
+        sys.path.insert(0, str(C.CLOSECALL_SCRIPT.parent))
+        import closecall                                     # noqa: E402
+        closecall.main(argv[1:])
+        return
+    if argv[:1] == ["--cli"]:                     # packaged app: the command-line tool (python -m nautsexport ...)
+        _attach_stdout()
+        from nautsexport.cli import main as cli_main
+        cli_main(argv[1:])
+        return
+    if argv[:1] == ["--uninstall"]:               # Windows "Installed apps" > Uninstall
+        root = tk.Tk(); root.withdraw()
+        if messagebox.askyesno(SA.APP_NAME, f"Uninstall {SA.APP_NAME}?\n\nThis removes the app, its shortcuts and "
+                                            "the exporter from the game (the game itself stays as it is)."):
+            try:
+                SA.uninstall_app()
+                messagebox.showinfo(SA.APP_NAME, f"{SA.APP_NAME} was removed.")
+            except Exception as e:                           # noqa: BLE001
+                messagebox.showerror(SA.APP_NAME, f"Uninstalling failed:\n{e}")
+        root.destroy()
+        return
     ap = argparse.ArgumentParser(description="Awesomenauts replay exporter GUI")
     ap.add_argument("--game-dir")
     ap.add_argument("--selftest", action="store_true")
@@ -1288,6 +1366,11 @@ def main(argv=None):
     if a.selftest:
         sys.exit(selftest(a.game_dir))
     root = tk.Tk()
+    if SA.frozen() and not SA.running_installed():
+        root.withdraw()
+        if SA.welcome_install(root, __version__):
+            root.destroy(); return
+        root.deiconify()
     app = App(root, a.game_dir)
     last = app.presets_dir / "_last.json"
     if last.exists():

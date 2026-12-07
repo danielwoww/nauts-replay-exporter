@@ -317,12 +317,16 @@ def cmd_analyze(args):
     print(f"{len(out)} kills -> {args.o}")
 
 
-if __name__ == "__main__":
+def main(argv=None):
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
     e = sub.add_parser("extract"); e.add_argument("--player", default=""); e.add_argument("--class", dest="cls", default="Vampire")
     e.add_argument("--limit", type=int); e.add_argument("--replay", nargs="*"); e.add_argument("--force", action="store_true")
     e.add_argument("--per-instance", type=int, default=12)
     a = sub.add_parser("analyze"); a.add_argument("--player", default=""); a.add_argument("-o", default="moments.json")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
     {"extract": cmd_extract, "analyze": cmd_analyze}[args.cmd](args)
+
+
+if __name__ == "__main__":
+    main()

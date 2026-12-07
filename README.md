@@ -5,6 +5,10 @@ viewer. It uses the game's *own* replay renderer and video encoder, so the outpu
 in-game "Export replay to video file" feature, but it is scriptable, runs in the background and can do
 hundreds of clips unattended (or several at once).
 
+> **Not a programmer?** Download **`Nauts Replay Exporter.exe`** from the
+> [Releases page](https://github.com/danielwoww/nauts-replay-exporter/releases), double-click it and follow
+> the **[step-by-step guide with screenshots](docs/GUIDE.md)**. No Python or command line needed.
+
 ```text
 python -m nautsexport find multikills --character ayla -o clips.json
 python -m nautsexport export clips.json --workers 2 --no-topbar --no-music
@@ -23,6 +27,9 @@ python -m nautsexport export clips.json --workers 2 --no-topbar --no-music
 * **Fast** – the game encodes straight to H.264 on the GPU (NVENC), runs 2–3 instances side by side, and
   an export server keeps instances running so there is no start-up per batch.
 * **Slow motion / fast forward** – record at 0.125×–8× playback speed.
+* **Quiet and Steam-optional** – mute the game while it exports (the videos keep their sound); no Steam,
+  or Steam that can't reach its servers, is handled by the game's own offline mode.
+* **Desktop app** – a GUI with real character names, a setup window and a one-file installer.
 
 > ⚠️ Works with the current Steam build of Awesomenauts (**build 423, "Version 5.0.1a"**), and exports
 > replays of versions 412 (4.7.2) and 414–423 — see [docs/OLD_REPLAYS.md](docs/OLD_REPLAYS.md). Steam doesn't
@@ -32,6 +39,7 @@ python -m nautsexport export clips.json --workers 2 --no-topbar --no-music
 
 | | |
 |---|---|
+| [docs/GUIDE.md](docs/GUIDE.md) | **start here if you're not a programmer**: install the app, set it up, export (with screenshots) |
 | [docs/INSTALL.md](docs/INSTALL.md) | requirements, building the DLL, installing/uninstalling, ffmpeg |
 | [docs/USAGE.md](docs/USAGE.md) | CLI reference, clip-list format, job-file format, Python API, examples |
 | [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md) | replay files, the in-game encoder, what the DLL does step by step |
@@ -55,9 +63,11 @@ python -m nautsexport export clips.json --workers 2 --no-topbar --no-music
    The game starts, exports every clip and quits. With the default `--quality nvenc` the game writes H.264
    MP4 directly on an NVIDIA GPU (no NVIDIA GPU: `--quality x264-high` or `--quality mpeg-high`).
 6. Many batches? `python -m nautsexport server start --count 2`, then `export ... --server`.
-7. Prefer a window? `python gui
-auts_gui.py` — search replays and moments (multikills, kills, deaths,
-   first bloods, sprees, close calls), set every export option and mass-export (see [gui/README.md](gui/README.md)).
+7. Prefer a window? `python gui\nauts_gui.py` (or the packaged app, see [docs/GUIDE.md](docs/GUIDE.md)) — search
+   replays and moments (multikills, kills, deaths, first bloods, sprees, close calls), set every export option
+   and mass-export (see [gui/README.md](gui/README.md)).
+8. Build the one-file app yourself: `python -m pip install pyinstaller`, then `python installer\build_app.py`
+   → `dist\Nauts Replay Exporter.exe`.
 8. Run the game windowed or hidden while it exports: `--window 960x540 --hidden`.
 
 To remove everything from the game folder: `python -m nautsexport uninstall` and `python -m nautsexport ffmpeg remove`.

@@ -66,6 +66,9 @@ class Settings:
     extra: list = field(default_factory=list)   # raw job directives, e.g. ["probe 1", "offline 0"]
     window: str = ""                # "1280x720": run the game windowed at that size (Config.txt untouched)
     hidden: bool = False            # hide the game window while it exports
+    mute: bool = False              # mute the game's sound output while exporting (videos keep their sound)
+    offline_wait: int = 20          # Steam running but the game's servers not answering: seconds to wait
+                                    # before the DLL closes the "Connecting to Steam" popup anyway
 
 
 def load_clips(path: Path) -> list[Clip]:
@@ -91,6 +94,8 @@ def job_text(clips: list[Clip], s: Settings) -> str:
         lines.append(f"player {s.player}")
     if s.speed and s.speed != 1:
         lines.append(f"speed {s.speed:g}")
+    lines.append(f"mute {int(bool(s.mute))}")
+    lines.append(f"offline_wait {int(s.offline_wait)}")
     lines += list(s.extra)
     for c in clips:
         extra = []
@@ -132,7 +137,13 @@ def safe_filename(name: str) -> str:
 
 
 def _ffmpeg() -> str:
-    return shutil.which("ffmpeg") or "ffmpeg"
+    """ffmpeg on PATH, else the full build installed for the game's encoder (`ffmpeg install`)."""
+    found = shutil.which("ffmpeg")
+    if found:
+        return found
+    game = G.find_game_dir()
+    gpl = G.encoder_dir(game) / "ffmpeg-gpl" / "ffmpeg_windows.exe" if game else None
+    return str(gpl) if gpl and gpl.exists() else "ffmpeg"
 
 
 def convert(src: Path, dst: Path, s: Settings) -> Path:
@@ -214,8 +225,10 @@ def write_job(path: Path, clips: list[Clip], s: Settings) -> None:
     tmp.replace(path)
 
 
-def window_args(window: str = "", hidden: bool = False) -> list[str]:
+def window_args(window: str = "", hidden: bool = False, offline_wait: int | None = None) -> list[str]:
     out = ["-nautswindow", window] if window else []
+    if offline_wait is not None:
+        out += ["-nautsofflinewait", str(int(offline_wait))]
     return out + (["-nautshidden"] if hidden else [])
 
 

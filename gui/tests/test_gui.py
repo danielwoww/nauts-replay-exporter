@@ -61,10 +61,23 @@ class CoreTests(unittest.TestCase):
             C.filter_replays(REPLAYS, C.ReplayFilter(date_from="yesterday"))
 
     def test_labels(self):
-        self.assertEqual(C.character_label("Vampire"), "Vampire (ayla)")
-        self.assertEqual(C.label_to_class("Vampire (ayla)"), "Vampire")
+        self.assertEqual(C.character_label("Vampire"), "Ayla")
+        self.assertEqual(C.character_label("Spy"), "Sentry X-58")
+        self.assertEqual(C.character_label("SomeNewClass"), "SomeNewClass")
+        self.assertEqual(C.label_to_class("Ayla"), "Vampire")
+        self.assertEqual(C.label_to_class("Vampire (ayla)"), "Vampire")     # old presets
         self.assertEqual(C.label_to_class("ayla"), "Vampire")
         self.assertEqual(C.label_to_class("Spy"), "Spy")
+        self.assertEqual(C.label_to_class("Sentry X-58"), "Spy")
+        self.assertEqual(C.label_to_class("Sheriff Lonestar"), "Cowboy")
+        self.assertEqual(C.label_to_class("Qi'Tara"), "Gantlet")
+
+    def test_mute_option(self):
+        s = C.GuiSettings(output="x").to_settings(None)
+        self.assertTrue(s.mute)
+        self.assertIn("mute 1", J.job_text([], s))
+        s = C.GuiSettings(output="x", mute=False).to_settings(None)
+        self.assertIn("mute 0", J.job_text([], s))
 
     def test_moments(self):
         rs = C.filter_replays(REPLAYS, C.ReplayFilter(version="423"))

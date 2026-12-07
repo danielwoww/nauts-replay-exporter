@@ -55,6 +55,7 @@ All addresses are virtual addresses for image base `0x400000` (the exe is ASLR-r
 | `0x815df7` | `push 0xf30330` (x264-high flags) | operand rewritten by the `encoder` directive |
 | `0x7d98f0` | `mov dword [esi+0x38], 0x40` (player-id width in replay chunks) | immediate patched to 0x1e for version-412 replays |
 | `0x1087980` | global `ReplayFormatSettings*` | +0x00 format version, +0x38 player-id width, +0x9b4 initialised |
+| `0x709810` | recording mixer: sums the per-sound float buffers (thiscall, ecx = vector of 0x20-byte entries: +0 float *stereo, +4 type, +8 frames; edx = frames) | hooked (6 bytes) to silence buffers with NaN/absurd values (broken sounds of old replays); per-sound rendering is `0x70a210`, mono->stereo `0x7098f0` |
 | `0x70a4f0` | recording mixer: float -> int16 loop (`cvttss2si ecx,[ebx+edx*4]; mov [edi+edx*2],cx; inc edx; cmp edx,esi; jl`) | replaced by a jmp to the DLL's peak limiter (`fix_audio`); the loop continues at `0x70a4fe`. The PCM goes from the sound manager (`0x1087c08`, vtable `0xf46110`, `+0x14` = take the next buffer) to the encoder's audio ffmpeg via `fwrite` (`0x8bc870`) |
 | `0x8096c0` | time dock button handler | rewind/forward write `*(timeDock+8)+0x34` (replay clock, seconds) = clock ∓ 15 / 3 s; the DLL seeks by writing that float (camera=frame) |
 | `0x8098f0` | `ReplayTimeControlDock::setPaused(bool)` | thiscall, `ret 4`; state in timeDock+0x10 (1 = paused) |

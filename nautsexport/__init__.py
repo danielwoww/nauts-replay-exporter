@@ -4,7 +4,7 @@ from .events import kills, kills_by, deaths_of, multikills, first_blood, killing
 from .jobs import Clip, Settings, export, load_clips, save_clips
 from . import finders, game
 
-__version__ = "0.4.5"
+__version__ = "0.4.6"
 
 import sys as _sys
 for _stream in (_sys.stdout, _sys.stderr):      # player names can contain any Unicode character

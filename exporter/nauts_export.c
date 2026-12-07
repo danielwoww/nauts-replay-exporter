@@ -39,6 +39,7 @@
  *     frame_min 2.4 / frame_max 3.2 / frame_margin 1.1   camera=frame: narrowest / widest automatic width
  *                                (world units; the follow view is 1.96; frame_max 0 = up to the whole map) / room
  *     frame_size 3               camera=frame with a fixed width: only the centre is measured (0 = fit, default)
+ *     audio_gain 0.7             level of the recorded sound mix before the limiter (1 = the game's level)
  *     fix_audio 1                fix the game's recorded sound: its mixer wraps around on loud sounds (crackle
  *                                on explosions); soft limiter instead (default on, 0 = the game's own code)
  *     realtime 1                 hold the game to real time while recording (one video frame per 1/fps s);
@@ -171,6 +172,7 @@ typedef struct {
 static float g_frameMin = 2.4f, g_frameMargin = 1.1f;   /* frame_min / frame_margin directives */
 static float g_frameSize;                                 /* frame_size: fixed width for camera=frame (0 = fit) */
 static float g_frameMax = 3.2f;                           /* frame_max: widest automatic frame (0 = no limit) */
+static float g_audioGain = 0.7f;                         /* audio_gain: level of the recorded mix (the game's is hot) */
 static int   g_fixAudio = 1;                              /* fix_audio 0: the game's own (wrapping) sound conversion */
 static char  g_dumpAudio[MAX_PATH];                       /* diagnostic "dumpaudio <folder>": raw pipe writes */
 static int   g_realtime = 0;                              /* realtime 1: pace frames while recording */
@@ -265,6 +267,7 @@ static void apply_setting(Clip *c, const char *key, const char *v) {
     else if (!strcmp(key, "realtime")) g_realtime = atoi(v);
     else if (!strcmp(key, "dumpaudio")) snprintf(g_dumpAudio, MAX_PATH, "%s", v);
     else if (!strcmp(key, "fix_audio")) g_fixAudio = atoi(v);
+    else if (!strcmp(key, "audio_gain")) g_audioGain = (float)atof(v);
 }
 
 static BOOL load_job(void) {
@@ -1034,23 +1037,60 @@ static volatile LONG g_videoWrites;
 #define A_PCM_LOOP_END  0x70a4fe
 static volatile LONG g_audioPeaks;           /* sample pairs that were beyond full scale (limited) */
 static float g_limGain = 1.0f;               /* limiter gain, carried across buffers */
-/* Stereo peak limiter: when a sample pair would go over the ceiling, the gain drops right away to fit it,
-   then recovers over ~50 ms - loud sounds get briefly quieter instead of distorted. */
+static volatile LONG g_audioClamped;         /* samples that still hit full scale (should stay ~0) */
+/* Stereo limiter: the gain follows the needed reduction smoothly (~0.5 ms down, ~80 ms back up) so loud
+   moments get quieter instead of distorted; a hard clamp only catches what slips through while it reacts. */
 static void __cdecl convert_samples(const float *src, short *dst, int n) {
-    const float ceiling = 31000.0f, release = 1.0f / (0.05f * 44100.0f);
-    float g = g_limGain;
+    const float ceiling = 30000.0f, attack = 0.045f, release = 1.0f / (0.08f * 44100.0f);
+    float g = g_limGain, pre = g_audioGain;
+    if (g_dumpAudio[0]) {                        /* diagnostic: the mixer's float samples before conversion */
+        char path[MAX_PATH]; snprintf(path, MAX_PATH, "%s/mix_float.raw", g_dumpAudio);
+        FILE *f = fopen(path, "ab"); if (f) { fwrite(src, sizeof(float), n, f); fclose(f); }
+    }
     for (int i = 0; i + 1 < n; i += 2) {
-        float l = src[i], r = src[i + 1], pk = l < 0 ? -l : l, pr = r < 0 ? -r : r;
+        float l = src[i] * pre, r = src[i + 1] * pre, pk = l < 0 ? -l : l, pr = r < 0 ? -r : r;
         if (pr > pk) pk = pr;
-        if (pk * g > ceiling) { g = ceiling / pk; if (pk > 32767.0f) g_audioPeaks++; }
+        float want = pk > ceiling ? ceiling / pk : 1.0f;
+        if (want < g) { g += (want - g) * attack; if (pk > ceiling) g_audioPeaks++; }
+        else g += (1.0f - g) * release;
         l *= g; r *= g;
+        if (l > 32767.0f || l < -32768.0f || r > 32767.0f || r < -32768.0f) g_audioClamped++;
         dst[i] = (short)(l > 32767.0f ? 32767 : l < -32768.0f ? -32768 : l);
         dst[i + 1] = (short)(r > 32767.0f ? 32767 : r < -32768.0f ? -32768 : r);
-        g += (1.0f - g) * release;
-        if (g > 1.0f) g = 1.0f;
     }
-    if (n & 1) dst[n - 1] = (short)(src[n - 1] * g);
+    if (n & 1) dst[n - 1] = (short)(src[n - 1] * pre * g);
     g_limGain = g;
+}
+/* Broken sounds. In replays of older game versions (4.7.2 / 412) some sound sources render garbage - random
+   floats up to 1e38 and NaN, in bursts of 2-12 samples (~11% of a clip) - which turns into a loud noise wall.
+   0x709810 adds the per-sound float buffers (vector of 0x20-byte entries: +0 float *stereo, +8 frames) into the
+   mix; before it runs, every buffer with impossible values is silenced for that frame. */
+#define A_MIX_SOURCES   0x709810          /* thiscall(ecx = vector<entry>*, edx = frames) -> float *mix */
+static void *g_mixTramp;
+static volatile LONG g_badSoundFrames;
+static void __stdcall sanitize_sources(unsigned char **vec) {
+    if (!vec || !vec[0]) return;
+    for (unsigned char *e = vec[0]; e + 0x20 <= vec[1]; e += 0x20) {
+        float *buf = *(float **)e; int frames = *(int *)(e + 8);
+        if (!buf || frames <= 0) continue;
+        for (int i = 0; i < frames * 2; i++) {
+            float v = buf[i];
+            if (v != v || v > 200000.0f || v < -200000.0f) {          /* NaN, inf or absurd */
+                memset(buf, 0, frames * 2 * sizeof(float));
+                g_badSoundFrames++;
+                break;
+            }
+        }
+    }
+}
+__declspec(naked) static void mix_sources_detour(void) {
+    __asm {
+        pushad
+        push ecx
+        call sanitize_sources
+        popad
+        jmp [g_mixTramp]
+    }
 }
 static uintptr_t g_pcmLoopEnd;
 __declspec(naked) static void pcm_loop_detour(void) {
@@ -1074,6 +1114,11 @@ static void patch_pcm_loop(void) {
     jmp[0] = 0xE9; *(int *)(jmp + 1) = (int)((uintptr_t)pcm_loop_detour - (VA(A_PCM_LOOP) + 5));
     patch_bytes(VA(A_PCM_LOOP), jmp, sizeof jmp);
     xlog("recording mixer: peak limiter instead of 16-bit wrap-around");
+    static const unsigned char mixPrologue[] = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x0C};
+    if (!memcmp((void *)VA(A_MIX_SOURCES), mixPrologue, 6)) {
+        g_mixTramp = hookN(VA(A_MIX_SOURCES), 6, (void *)mix_sources_detour);
+        xlog("recording mixer: broken sounds are silenced");
+    } else xlog("unexpected code at the recording mixer sum - broken sounds not filtered");
 }
 
 static BOOL WINAPI paced_WriteFile(HANDLE h, LPCVOID buf, DWORD n, LPDWORD written, LPOVERLAPPED ov) {
@@ -1087,6 +1132,17 @@ static BOOL WINAPI paced_WriteFile(HANDLE h, LPCVOID buf, DWORD n, LPDWORD writt
         if (g_realtime) pace_frame(atoi(g_clips[g_cur].fps));
     }
     return g_realWriteFile(h, buf, n, written, ov);
+}
+
+/* The game's encoder starts ffmpeg (a console program) with CreateProcessA, which pops up a console window
+   for every clip; in export mode those run without one. */
+static BOOL (WINAPI *g_realCreateProcessA)(LPCSTR, LPSTR, LPSECURITY_ATTRIBUTES, LPSECURITY_ATTRIBUTES, BOOL, DWORD, LPVOID,
+                                           LPCSTR, LPSTARTUPINFOA, LPPROCESS_INFORMATION);
+static BOOL WINAPI quiet_CreateProcessA(LPCSTR app, LPSTR cmd, LPSECURITY_ATTRIBUTES pa, LPSECURITY_ATTRIBUTES ta, BOOL inherit,
+                                        DWORD flags, LPVOID env, LPCSTR dir, LPSTARTUPINFOA si, LPPROCESS_INFORMATION pi) {
+    flags |= CREATE_NO_WINDOW;
+    if (si) { si->dwFlags |= STARTF_USESHOWWINDOW; si->wShowWindow = SW_HIDE; }
+    return g_realCreateProcessA(app, cmd, pa, ta, inherit, flags, env, dir, si, pi);
 }
 
 static void on_frame(void) {
@@ -1214,7 +1270,7 @@ static void on_frame(void) {
         char prev[MAX_PATH];
         newest_output(g_loadedFolder, prev, &g_prevTime);
         start_export(&g_clips[g_cur]);
-        g_encFrames0 = g_frames; g_videoWrites = 0; g_audioPeaks = 0; g_limGain = 1.0f;
+        g_encFrames0 = g_frames; g_videoWrites = 0; g_audioPeaks = 0; g_audioClamped = 0; g_badSoundFrames = 0; g_limGain = 1.0f;
         enter(S_WAIT_ENC);
         break;
     }
@@ -1224,8 +1280,8 @@ static void on_frame(void) {
         char out[MAX_PATH]; FILETIME t;
         newest_output(g_loadedFolder, out, &t);
         if (out[0] && CompareFileTime(&t, &g_prevTime) > 0 && !temp_files_exist(g_loadedFolder) && elapsed() > 4000) {
-            xlog("clip %s done -> %s (%lu ms, %lu game-loop frames, %ld video frames, %ld too-loud samples limited)",
-                 g_clips[g_cur].id, out, elapsed(), g_frames - g_encFrames0, g_videoWrites, g_audioPeaks);
+            xlog("clip %s done -> %s (%lu ms, %lu game-loop frames, %ld video frames, sound: %ld loud moments limited, %ld clamped, %ld broken sound frames silenced)",
+                 g_clips[g_cur].id, out, elapsed(), g_frames - g_encFrames0, g_videoWrites, g_audioPeaks, g_audioClamped, g_badSoundFrames);
             if (g_clips[g_cur].start + g_clips[g_cur].dur > g_furthest) g_furthest = (float)(g_clips[g_cur].start + g_clips[g_cur].dur);
             result("done %s %s", g_clips[g_cur].id, out);
             g_cur++;
@@ -1354,6 +1410,9 @@ static void activate(void) {
     patch_iat("KERNEL32.dll", "OpenMutexW", (void *)fake_OpenMutexW);
     g_realWriteFile = (BOOL (WINAPI *)(HANDLE, LPCVOID, DWORD, LPDWORD, LPOVERLAPPED))patch_iat("KERNEL32.dll", "WriteFile", (void *)paced_WriteFile);
     if (!g_realWriteFile) g_realWriteFile = WriteFile;
+    g_realCreateProcessA = (BOOL (WINAPI *)(LPCSTR, LPSTR, LPSECURITY_ATTRIBUTES, LPSECURITY_ATTRIBUTES, BOOL, DWORD, LPVOID, LPCSTR,
+                            LPSTARTUPINFOA, LPPROCESS_INFORMATION))patch_iat("KERNEL32.dll", "CreateProcessA", (void *)quiet_CreateProcessA);
+    if (!g_realCreateProcessA) g_realCreateProcessA = CreateProcessA;
     if (g_noNet) {
         static const unsigned char cb[] = {0xC6, 0x41, 0x2C, 0x01}, zero[] = {0};
         if (!memcmp((void *)VA(A_SERVERS_CONNECTED_CB), cb, 4)) {

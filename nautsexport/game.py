@@ -11,6 +11,8 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+NO_WINDOW = 0x08000000 if os.name == "nt" else 0   # CREATE_NO_WINDOW: no console pop-ups for helpers
+
 DEFAULT_GAME_DIR = Path(r"C:\Program Files (x86)\Steam\steamapps\common\Awesomenauts")
 SUPPORTED_BUILD = 423                     # "Version 5.0.1a": the build the exporter DLL patches
 # replay versions build 423 can play with the exporter: 4.7.2 (412, with the 30-bit player-id switch) and
@@ -73,7 +75,7 @@ def encoder_dir(game: Path) -> Path:
 
 
 def steam_running() -> bool:
-    out = subprocess.run(["tasklist", "/fi", "imagename eq steam.exe", "/nh"], capture_output=True, text=True).stdout
+    out = subprocess.run(["tasklist", "/fi", "imagename eq steam.exe", "/nh"], capture_output=True, text=True, creationflags=NO_WINDOW).stdout
     return "steam.exe" in out.lower()
 
 
@@ -90,7 +92,7 @@ def require_steam(log=print) -> None:
 
 def is_running() -> bool:
     out = subprocess.run(["tasklist", "/fi", "imagename eq Awesomenauts.exe", "/nh"],
-                         capture_output=True, text=True).stdout
+                         capture_output=True, text=True, creationflags=NO_WINDOW).stdout
     return "Awesomenauts.exe" in out
 
 
@@ -142,7 +144,7 @@ def ffmpeg_status(game: Path) -> dict:
            "custom_command": (enc / "customCommand.txt").read_text().strip()
            if (enc / "customCommand.txt").exists() else None}
     if gpl.exists():
-        v = subprocess.run([str(gpl), "-hide_banner", "-version"], capture_output=True, text=True).stdout
+        v = subprocess.run([str(gpl), "-hide_banner", "-version"], capture_output=True, text=True, creationflags=NO_WINDOW).stdout
         out["version"] = v.splitlines()[0] if v else "?"
         out["libx264"] = "--enable-libx264" in v
         out["nvenc"] = "--enable-nvenc" in v

@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+
+NO_WINDOW = 0x08000000 if os.name == "nt" else 0   # CREATE_NO_WINDOW: no console pop-ups for helpers
 
 from . import game as G
 
@@ -198,14 +201,14 @@ def convert(src: Path, dst: Path, s: Settings) -> Path:
          else ["-c:v", "libx264", "-preset", "medium", "-crf", str(s.crf)])
     subprocess.run([_ffmpeg(), "-v", "error", "-y", "-i", str(src), *v, "-pix_fmt", "yuv420p",
                     "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(dst)],
-                   check=True, creationflags=0x4000)          # BELOW_NORMAL_PRIORITY_CLASS
+                   check=True, creationflags=0x4000 | NO_WINDOW)   # BELOW_NORMAL_PRIORITY_CLASS, no console
     src.unlink()
     return dst
 
 
 def snapshot(video: Path, at: float, png: Path) -> None:
     subprocess.run([_ffmpeg(), "-v", "error", "-y", "-ss", f"{at:.3f}", "-i", str(video), "-frames:v", "1", str(png)],
-                   check=True, creationflags=0x4000)
+                   check=True, creationflags=0x4000 | NO_WINDOW)
 
 
 def phase_timings(log_path: Path) -> dict:
@@ -241,7 +244,7 @@ def connection_dialog_recorded(video: Path, times=(0.5, 1.5)) -> bool:
     for t in times:
         raw = subprocess.run([_ffmpeg(), "-v", "error", "-ss", f"{t}", "-i", str(video), "-frames:v", "1",
                               "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-"],
-                             capture_output=True, creationflags=0x4000).stdout
+                             capture_output=True, creationflags=0x4000 | NO_WINDOW).stdout
         if len(raw) != w * h * 3:
             continue
         def teal_row(lo, hi, g_min):

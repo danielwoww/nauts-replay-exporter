@@ -104,6 +104,12 @@ Window and connection:
   the game's own export too (measured: 423 wrap-arounds in 9 s of a fight). The DLL replaces that loop with a
   stereo peak limiter on the float values (instant gain reduction to stay at 31000, ~50 ms recovery): 0
   wrap-arounds, nothing at full scale. The raw PCM can be dumped with the job line `dumpaudio <folder>`.
+* **Broken sounds in old replays** — in replays of game 4.7.2 (version 412) some sound sources render garbage
+  (random floats up to 1e38 and NaN in bursts, ~11 % of a fight clip), a loud noise wall. Before the recorder
+  adds the per-sound float buffers (`0x709810`), the DLL silences any buffer with NaN/infinite/absurd values for
+  that frame (logged as "broken sound frames silenced"; new replays: 0).
+* **No console windows** — the encoder starts ffmpeg with `CreateProcessA`; in export mode the DLL adds
+  `CREATE_NO_WINDOW`, and the Python side starts its own helpers (ffmpeg, tasklist) the same way.
 * **Mute (`mute 1` / `-nautsmute`)** — the game renders the video's sound itself and pipes the PCM to ffmpeg,
   so it doesn't depend on what the speakers play. The DLL mutes the process's audio session on every playback
   device (Core Audio `ISimpleAudioVolume::SetMute`, the per-app switch in the Windows volume mixer) from a

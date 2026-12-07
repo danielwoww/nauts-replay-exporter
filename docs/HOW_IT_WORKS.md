@@ -78,9 +78,9 @@ watches the `.result` files, moves (and if needed converts) each finished video,
 The game creates its window with SDL 1.2's `SDL_SetVideoMode`, using the size from `Config.txt`. With
 `-nautswindow WxH` the DLL changes the size on the way in (`Config.txt` isn't touched), and `-nautshidden`
 hides the window once it exists. The encoder renders off-screen at the export resolution, so the window's
-size doesn't change the videos. A hidden or off-screen window does make the game about 7× slower in some
-phases, so the close-call reader uses `-nautscorner` instead: a small window in the screen corner, behind
-all other windows.
+size doesn't change the videos. The close-call reader uses `-nautscorner` instead of a hidden window: a
+small window in the screen corner, behind all other windows, because a hidden or off-screen window made
+reading replays about 7× slower.
 
 ### Steam and offline mode
 
@@ -125,7 +125,7 @@ the next start of the game, exporting or not, unmutes it.
 
 * **`speed`**: `applyOptions` resets the playback speed to 1×, so the DLL sets the wanted speed right after
   it. The encoder renders a fixed number of frames per second of *video*, so 0.5× gives a slow-motion clip
-  twice as long, with its sound slowed down too. The viewer only accepts powers of two (0.125–8).
+  twice as long (tested: a 6-second window at 0.5× gave a 12.05-second video, with sound). The viewer only accepts powers of two (0.125–8).
 * **`encoder <flags>`**: the function that turns the codec choice into ffmpeg flags pushes the address of
   the *x264 high* flag string. The DLL points that instruction at its own string, so *x264 high* runs for
   example `h264_nvenc`, and the game writes an MP4 encoded on the GPU.

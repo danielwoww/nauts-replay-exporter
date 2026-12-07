@@ -38,13 +38,12 @@ Ideas for what to add next, roughly ordered by value and effort within each sect
 17. **More HUD options**: hide nameplates, or a clean "cinematic" mode (needs the remaining HUD toggles).
 18. **Faster exports**: vsync off in export mode (about 13 % faster rendering in a test), lower background
     quality, less work while waiting.
-19. **Follow a character instead of a name**: read each player's class in the HUD.
 
 ## Wider support
 
-20. **Other game builds**: the addresses are for build 423; [MODIFYING.md](MODIFYING.md#porting-to-another-game-build)
+19. **Other game builds**: the addresses are for build 423; [MODIFYING.md](MODIFYING.md#porting-to-another-game-build)
     describes how to port them.
-21. **A replay file parser**: decode the `.b`/`.c` blocks (positions, abilities) for statistics without the
+20. **A replay file parser**: decode the `.b`/`.c` blocks (positions, abilities) for statistics without the
     game.
 
 ## Library clean-ups (from the GUI)

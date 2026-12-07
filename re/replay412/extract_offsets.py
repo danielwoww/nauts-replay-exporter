@@ -22,7 +22,7 @@ import frida, subprocess, sys, time, json, os, glob, re, threading
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXPORTER = r"C:\dev\nauts-replay-exporter"
-DUMMY_REPLAY = ("Replay_2026_10_26_19_12_10", "109775242425076161")   # any replay the game can find
+DUMMY_REPLAY = ("Replay_YYYY_MM_DD_HH_MM_SS", "<replayID>")   # any replay the game can find
 
 
 def pids():

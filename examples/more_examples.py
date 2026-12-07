@@ -2,7 +2,7 @@
 
     python examples/more_examples.py deaths --player YourName
     python examples/more_examples.py first-bloods
-    python examples/more_examples.py full-match --replay Replay_2026_04_30_19_17_11 --camera auto
+    python examples/more_examples.py full-match --replay Replay_2026_01_31_20_15_00 --camera auto
     python examples/more_examples.py vs --player YourName --victim SomeRival
     python examples/more_examples.py stats --player YourName
 """

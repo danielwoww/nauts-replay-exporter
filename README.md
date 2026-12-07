@@ -15,6 +15,7 @@ hundreds of them unattended, instead of clicking through the replay viewer for e
 
 * **Find moments** in your replays: multikills, kills, deaths, first bloods, killing sprees, and close calls
   (kills that took just enough damage, kills at low HP, skillshot kills), read from the replay data.
+  Reading replays for close calls needs the [source setup](docs/INSTALL.md) with Frida.
 * **Every export option** of the game: camera, fps, resolution, encoder, and all eight HUD checkboxes
   (minimap, chat, top bar, kill messages, music …).
 * **Cameras:** follow a player, the game's automatic director, a fixed position, the whole map, or `frame`:

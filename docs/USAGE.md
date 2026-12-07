@@ -119,7 +119,7 @@ them to `.job`.
 
 `position` uses the game's world units: the view centre (`x`, `y`, with y pointing up) and the visible
 **width** (`zoom`); the height is width × 9/16. For reference, the normal follow view is 1.96 units wide and
-a typical map is about 19 × 4 units. The game keeps the view inside the map's camera boundaries and won't go
+Sorona is about 19 × 4 units. The game keeps the view inside the map's camera boundaries and won't go
 narrower than max(1.96, map height × 16/9). Every positioned clip reports its map's boundaries in
 `results_*.json` (`"map_bounds": [left, right, top, bottom]`).
 
@@ -180,13 +180,16 @@ clip e Replay_2026_02_14_18_30_00 109775241111111111 60 8 camera=frame frame=66@
 ```
 
 Values in `key=value` are URL-encoded (`%20` for a space). Clips of the same replay are exported without
-reloading it.
+reloading it. Directives for testing and development: `fix_audio 0` (the game's own sound conversion),
+`audio_gain G` (level of the sound mix, default 0.7), `dumpaudio <folder>` (raw PCM), `probe 1` (log camera
+values).
 
 The game writes `<job>.log` (progress, the player names it found, timings) and `<job>.result` (`done <id>
 <file>`, `fail <id> <reason>`, `info <id> bounds L R T B`, `exit`), and quits when the job is done.
 
 Command-line switches of the game in export mode: `-nautswindow WxH`, `-nautshidden`, `-nautsmute`,
-`-nautsnooffline`, `-nautsofflinewait S`, and for debugging `-nautsdiag` (logs every menu action) and
+`-nautsnooffline`, `-nautsofflinewait S`, `-nautscorner` (a small window in the screen corner, behind other
+windows), and for debugging `-nautsdiag` (logs every menu action) and
 `-nautsnoservers` (behave as if Steam can't reach its servers).
 
 ## Python API

@@ -32,7 +32,7 @@ class Clip:
     """One video to export. `start`/`duration` are seconds on the replay timeline (= kill-feed times);
     with speed != 1 the video lasts duration / speed."""
     id: str
-    replay: str                     # replay folder name, e.g. Replay_2026_04_30_19_17_11
+    replay: str                     # replay folder name, e.g. Replay_2026_01_31_20_15_00
     replay_id: str                  # replayID from Replays.info
     start: float
     duration: float

@@ -49,7 +49,7 @@ The first time, the app opens a setup window. Work through it from top to bottom
    large MPEG files.
    * Already have ffmpeg? Use **Use my ffmpeg.exe...** instead.
 
-When every step has a green check you're done:
+When the first three steps have a green check you're done (Steam is optional):
 
 ![Setup, done](screenshots/setup_done.png)
 
@@ -97,7 +97,11 @@ The first tab lists every replay on your PC, newest first:
 The middle section finds special kills: kills where your last hit was **just enough**, kills you made at
 **low HP**, and **skillshot** finishers (Ayla's Evil Eye). These come from the health and damage data
 recorded inside the replays, not from the kill feed, so a replay has to be "read" once before it can be
-searched:
+searched.
+
+> **Note:** reading replays needs an extra component (Frida) that the downloadable app doesn't include.
+> The app says so under **Find close calls**, and then only searches replays that were already read. To
+> read replays, run the app from source with `pip install frida` (see [INSTALL.md](INSTALL.md)).
 
 1. Choose which replays: **all filtered replays**, or select one or a few matches in tab 1 and choose
    **replays selected in tab 1**.
@@ -109,10 +113,6 @@ searched:
 
 Close calls work for replays from game version 5.0 and newer (about 2024 onward), and the rules are made
 for Ayla.
-
-> **Note:** reading replays needs an extra component (Frida) that the downloadable app doesn't include.
-> The app says so under **Find close calls**, and then only searches replays that were already read. To
-> read replays, run the app from source with `pip install frida` (see [INSTALL.md](INSTALL.md)).
 
 ## 5. Export (tab "3 Export")
 

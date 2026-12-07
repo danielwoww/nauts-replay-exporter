@@ -51,7 +51,8 @@ python -m nautsexport install
 The game's own `xinput1_3.dll` (the Xbox controller library it ships with) is renamed to
 `xinput1_3_orig.dll`, and the exporter is copied in as `xinput1_3.dll`. The exporter forwards every XInput
 call to the original, so controllers keep working. Unless the game is started with `-nautsjob` or
-`-nautsserver`, the exporter does nothing at all.
+`-nautsserver`, the exporter changes nothing in the game. The only thing it does on a normal start is
+unmute the game's sound if an earlier, muted export was killed before it could do that itself.
 
 ## 4. Give the game a modern ffmpeg
 

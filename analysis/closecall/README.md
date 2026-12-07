@@ -31,9 +31,9 @@ nx.export(clips, nx.Settings())
 | `-o FILE` | `analyze`: the results file (default `moments.json`) |
 
 `extract` reads each replay once and stores a record per replay in `%LOCALAPPDATA%\nautsexport\closecall\`;
-`analyze` classifies the kills from those records in seconds. Reading takes about 30 seconds per replay,
-mostly the game's start-up; the reader restarts the game every 12 replays, because the parser fails after
-25–40 replays in one instance. Steam isn't needed.
+`analyze` classifies the kills from those records in seconds. Reading takes about 30 seconds per replay. The
+reader restarts the game every 12 replays, because the game's parser fails after 25–40 replays in one
+instance. Steam isn't needed.
 
 ## How it works
 

@@ -60,8 +60,17 @@ def install_exporter(game: Path, dll: Path = DLL_SOURCE) -> None:
         if not real.exists():
             raise SystemExit(f"{real} is missing - verify the game files in Steam first")
         real.rename(orig)
+    for old in game.glob("xinput1_3.dll.old*"):             # copies moved aside while a game had them loaded
+        try:
+            old.unlink()
+        except OSError:
+            pass
     if not real.exists() or real.read_bytes() != dll.read_bytes():
-        shutil.copyfile(dll, real)
+        try:
+            shutil.copyfile(dll, real)
+        except PermissionError:                              # a running game instance has it loaded:
+            real.replace(game / f"xinput1_3.dll.old{os.getpid()}")   # loaded DLLs can be renamed, not overwritten
+            shutil.copyfile(dll, real)
 
 
 def uninstall_exporter(game: Path) -> bool:

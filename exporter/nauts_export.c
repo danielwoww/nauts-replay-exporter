@@ -26,6 +26,7 @@
  *     codec 1                    0/1/2 MPEG1 optimal/high/low, 3/4 x264 high/average, 6 custom
  *     flags 1 1 0 1 0 1 0 1      minimap chat topbar gameplayMessages boughtItems skillDock music sound
  *     encoder -vcodec h264_nvenc ...   replace the x264-high flags (codec 3 -> ffmpeg-gpl, .mp4), e.g. NVENC
+ *     offline 1                  press "Play offline" once the menu is up (default; 0 = stay online)
  *     probe 1                    log camera values for 30 s after a replay loads (for development)
  *   Clips:
  *     clip <id> <replayFolder> <replayID> <startSeconds> <durationSeconds> [key=value ...]
@@ -38,6 +39,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <shellapi.h>
+#include <tlhelp32.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -79,6 +81,8 @@ enum {
     A_SET_PLAYBACK_SPEED  = 0x8099a0, /* ReplayTimeControlDock::setPlaybackSpeed (ecx = dock, xmm1 = speed) */
     A_ID_WIDTH_MOV        = 0x7d98f0, /* mov dword [esi+0x38], 0x40 - player-id bit width in replay chunks */
     A_REPLAY_FORMAT       = 0x1087980,/* global: ReplayFormatSettings* (+0x38 = player-id width), lazily created */
+    A_SWITCH_TO_OFFLINE   = 0x60bc40, /* menu action Switch_To_Offline (0x0e) = the "Play offline" button      */
+    A_NETWORK_MANAGER     = 0x1087c68,/* global: network manager singleton used by that action               */
 };
 struct Expect { uintptr_t va; unsigned char bytes[8]; int n; };
 static const struct Expect EXPECT[] = {      /* refuse to touch anything that isn't build 423 */
@@ -89,6 +93,7 @@ static const struct Expect EXPECT[] = {      /* refuse to touch anything that is
     { A_SEARCH_AND_WATCH,    {0x55,0x8b,0xec}, 3 },
     { A_ENCODING_DONE_POPUP, {0x55,0x8b,0xec,0x6a,0xff,0x68}, 6 },
     { A_SAVEGAME_SAVE,       {0x55,0x8b,0xec,0x6a,0xff,0x68}, 6 },
+    { A_SWITCH_TO_OFFLINE,   {0x55,0x8b,0xec,0x6a,0xff,0x68}, 6 },
 };
 
 /* MSVC 2015+ std::string (x86): 16-byte small-string buffer, size, capacity */
@@ -135,6 +140,7 @@ static int    g_nclips, g_cur;
 static Clip   g_def;                         /* defaults for following clips */
 static char   g_jobPath[MAX_PATH], g_logPath[MAX_PATH], g_resPath[MAX_PATH], g_encDir[MAX_PATH];
 static int    g_probe;
+static int    g_offline = 1;                 /* "offline 0" keeps the game's online connection */
 static char   g_encoderFlags[512];           /* "encoder <flags>": replaces the x264-high flags (codec 3) */
 static char   g_serverDir[MAX_PATH];         /* -nautsserver <dir>: keep running, take *.job files from dir */
 static BOOL   g_jobActive;
@@ -207,6 +213,7 @@ static BOOL load_job(void) {
         sscanf(p, "%31s", key);
         char *rest = p + strlen(key); while (*rest == ' ') rest++;
         if (!strcmp(key, "probe")) g_probe = atoi(rest);
+        else if (!strcmp(key, "offline")) g_offline = atoi(rest);
         else if (!strcmp(key, "encoder")) snprintf(g_encoderFlags, sizeof g_encoderFlags, "%s", rest);
         else if (!strcmp(key, "position")) sscanf(rest, "%f %f %f", &g_def.x, &g_def.y, &g_def.zoom);
         else if (!strcmp(key, "clip") && g_nclips < 8192) {
@@ -395,6 +402,30 @@ static void set_player_id_width(int replayVersion) {
     xlog("player-id width %d (replay version %d)", width, replayVersion);
 }
 
+/* Press "Play offline": exports only need replays from disk. Without this, a missing Steam client or
+   back-end shows an "Establishing connection... Connecting to Steam" screen that is recorded into clips. */
+typedef void (__fastcall *SwitchToOffline_t)(void *ecx, void *edx);
+static BOOL steam_client_running(void) {
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    PROCESSENTRY32W pe = { sizeof pe };
+    BOOL found = FALSE;
+    if (snap == INVALID_HANDLE_VALUE) return TRUE;               /* unknown: don't touch anything */
+    for (BOOL ok = Process32FirstW(snap, &pe); ok && !found; ok = Process32NextW(snap, &pe))
+        found = !_wcsicmp(pe.szExeFile, L"steam.exe");
+    CloseHandle(snap);
+    return found;
+}
+static void go_offline(void) {
+    /* only when Steam isn't running: the real button only exists while the game can't connect, and
+       switching a connected game offline crashes it */
+    if (steam_client_running()) { xlog("Steam is running - staying online"); return; }
+    void *mgr = *(void **)VA(A_NETWORK_MANAGER);
+    void *target = rd(rd(rd(rd(mgr, 8), 0x24), 0x84), 0);         /* the object + vtable the action calls */
+    if (!target) { xlog("offline: network manager not ready"); return; }
+    ((SwitchToOffline_t)VA(A_SWITCH_TO_OFFLINE))(NULL, NULL);
+    xlog("switched the game to offline mode");
+}
+
 static BOOL search_and_watch(const char *replayId) {
     void *b = browser();
     if (!b) return FALSE;
@@ -559,6 +590,7 @@ static void on_frame(void) {
         if (b && !g_menuSeen) { g_menuSeen = GetTickCount(); xlog("menu objects exist - waiting for the menu to settle"); }
         if (g_menuSeen && GetTickCount() - g_menuSeen > 12000) {
             xlog("menu ready");
+            if (g_offline) go_offline();
             reload_replays_from_disk(b);
             enter(g_serverDir[0] ? S_IDLE : S_LOAD);
         } else if (elapsed() > 300000) { xlog("menu never became ready"); result("error menu-timeout"); enter(S_QUIT); }

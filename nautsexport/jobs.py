@@ -63,6 +63,7 @@ class Settings:
     server: bool = False            # submit to running export servers instead of starting the game
     game: Path | None = None
     timeout: float = 6 * 3600
+    extra: list = field(default_factory=list)   # raw job directives, e.g. ["probe 1", "offline 0"]
 
 
 def load_clips(path: Path) -> list[Clip]:
@@ -88,6 +89,7 @@ def job_text(clips: list[Clip], s: Settings) -> str:
         lines.append(f"player {s.player}")
     if s.speed and s.speed != 1:
         lines.append(f"speed {s.speed:g}")
+    lines += list(s.extra)
     for c in clips:
         extra = []
         if c.player:

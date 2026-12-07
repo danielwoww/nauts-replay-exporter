@@ -84,13 +84,28 @@ The first tab lists every replay on your PC, newest first:
    another player's name.
 3. **character**: only moments where that player played this naut (empty = any naut).
 4. **pre s / post s**: how many seconds before and after the moment the clip should include.
-5. Click **Search**. Every highlight becomes a row with a checkbox. Ticked rows will be exported.
+5. Click **Search**. This is instant and doesn't start the game. Every highlight becomes a row with a
+   checkbox. Ticked rows will be exported. To search **one specific match**, select it in tab 1 and choose
+   **replays selected in tab 1** (or use **Search moments in selected...** in tab 1).
    * **Check all / Check none** tick or untick everything.
    * Click a row and use **Uncheck highlighted** to skip it.
 
-> **Close calls** (the middle section) finds kills that were just barely enough, kills made while you
-> were almost dead, and skillshot finishers. They come from the health and damage data recorded in the
-> replays. Click **Analyze + load**; it takes a while the first time.
+> **Tip:** hover over any setting to see what it does.
+
+### Close calls
+
+The middle section finds special kills: kills where your last hit was **just enough**, kills you made at
+**low HP**, and **skillshot** finishers. These come from the health and damage data recorded inside the
+replays, not from the kill feed, so a replay has to be "read" once before it can be searched:
+
+1. Choose which replays: **all filtered replays**, or select one or a few matches in tab 1 and choose
+   **replays selected in tab 1**.
+2. Tick the kinds you want and click **Find close calls**.
+3. Replays that were never read are read now. The game starts in the background, takes about 30 seconds
+   per replay and needs no Steam. Every replay is read only once; after that, searching is instant. Start
+   with a few replays: reading hundreds takes hours.
+
+Close calls work for replays from game version 5.0 and newer (about 2024 onward).
 
 ## 5. Export (tab "3 Export")
 

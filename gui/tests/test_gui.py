@@ -594,29 +594,42 @@ class AppTests(unittest.TestCase):
         self.assertIsNone(a.load_closecalls(str(path)))
         self.assertEqual(self.msgs[-1][0], "error")
         a.cc_kinds["single"].set(True)
-        # Analyze: the subprocess is replaced by a tiny script; afterwards the file is loaded
-        orig = (C.closecall_command, C.steam_running)
-        C.closecall_command = lambda action, *x, **k: [sys.executable, "-c", f"print('{action} ok')"]
+        # Find close calls: the subprocesses are replaced by tiny scripts; read -> analyse -> load, scoped
+        orig = C.closecall_command
+        calls = []
+
+        def fake(action, *x, **k):
+            calls.append((action, k.get("replay_file")))
+            return [sys.executable, "-c", f"print('{action} ok')"]
+        C.closecall_command = fake
         try:
-            r = a.closecall_analyze(out=str(path))
-            self.assertTrue(UI.wait_until(a, lambda: not r.running() and a.cc_status.cget("text") == "done", 30))
-            self.assertEqual(a.cc_path.get(), str(path))
-            self.assertIn("analyze ok", a.log_text.get("1.0", "end"))
+            a.mq_scope.set("filtered")
             a.cc_has_frida = True
-            C.steam_running = lambda: True
-            a.cc_limit.set("x"); self.assertIsNone(a.closecall_extract())
-            a.cc_limit.set("2")
+            r = a.find_closecalls()
+            self.assertIsNotNone(r)
+            self.assertTrue(UI.wait_until(a, lambda: ("analyze" in [c[0] for c in calls]) and not a.cc_runner.running()
+                                          and "found" in a.cc_status.cget("text"), 30))
+            self.assertTrue(all(c[1] for c in calls), "every step gets the replay list")
+            scope = (C.CLOSECALL_DATA / "_scope.txt").read_text(encoding="utf-8").split()
+            self.assertTrue(scope and all(n in a.by_name for n in scope))
+            self.assertTrue(all(c.replay in set(scope) for c in a.clips.values()))
+            # stop a long-running step
             C.closecall_command = lambda action, *x, **k: [sys.executable, "-c", "import time; print('go', flush=True); time.sleep(60)"]
-            r = a.closecall_extract()
+            r = a.closecall_analyze(out=str(path))
             UI.wait_until(a, lambda: "go" in a.log_text.get("1.0", "end"), 20)
             a.closecall_stop()
             self.assertTrue(UI.wait_until(a, lambda: not r.running() and a.cc_status.cget("text") == "stopped", 30))
-            C.steam_running = lambda: False
-            self.assertIsNone(a.closecall_extract())
-            a.cc_has_frida = False
-            self.assertIsNone(a.closecall_extract())
+            # nothing in scope
+            a.mq_scope.set("selected"); a.rep_tree.tree.selection_set(())
+            self.assertIsNone(a.find_closecalls())
+            a.mq_scope.set("filtered")
+            # a per-replay record can't be picked as the results file
+            a.ask_open = lambda **k: str(C.CLOSECALL_DATA / "Replay_2026_01_01_00_00_00.json")
+            before = a.cc_path.get()
+            a.browse_closecall()
+            self.assertEqual(a.cc_path.get(), before)
         finally:
-            C.closecall_command, C.steam_running = orig
+            C.closecall_command = orig
             a.cc_has_frida = C.frida_available()
 
     def test_reexport_dialog(self):

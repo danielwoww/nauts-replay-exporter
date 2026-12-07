@@ -76,21 +76,23 @@ how many are ticked, per kind.
 
 **Close calls** (frame in tab 2; uses `analysis/closecall/closecall.py` and `finders.closecall_clips`):
 
-* **moments.json**: defaults to `%LOCALAPPDATA%
-autsexport\closecall\moments.json` if it exists;
-  `...` picks another file. **Load close calls** turns it into rows with `closecall_clips(moments,
-  replays_dir, kinds, pre, post, camera)`. Kinds: single, just_enough, low_hp_player, skillshot_kill,
-  ability_kill. Kills whose HP estimate is unreliable (overkill < -10) are left out unless
-  *include hp_estimate_unreliable* is ticked. The *Close-call details* column shows the kinds, overkill,
-  victim HP before/max, your HP/max, the ability and the exact death time; sort it to get the closest
-  calls first. The clips follow the tracked player (*Track player*, else whoever recorded the replay).
-* **Extract** runs `closecall.py extract --class C [--player NAME] [--limit N]` in the background and
-  streams its output into the log (tab 3). It needs `frida` (the button is disabled with a hint if
-  `frida` can't be found) and Steam, and starts its own game instances (~0.3 s per replay plus ~30 s
-  per game start). **Stop** kills the script and the game instances it started (command line under
-  `analysis\closecalluns\_extract\`), nothing else.
-* **Analyze + load** runs `closecall.py analyze -o <moments.json>` (no game needed, about 15 s for
-  247 replays), then loads the result.
+* **Find close calls** works on the same replays as the moment search (*all filtered replays* or *replays
+  selected in tab 1*) and the same *Track player*. It writes the replay names to
+  `%LOCALAPPDATA%\nautsexport\closecall\_scope.txt`, reads replays that have no record yet
+  (`closecall.py extract --replay-file`: starts the game in the background, ~30 s per replay, Steam not needed,
+  asks first when more than 10 are new; needs `frida`), analyses them (`closecall.py analyze --replay-file -o
+  moments.json`, seconds) and lists the kills of those replays. Only game versions 414-423 can be read.
+* Kinds: single, just_enough, low_hp_player, skillshot_kill, ability_kill (hover them for an explanation).
+  *include unreliable HP* adds kills whose HP estimate is unreliable (overkill < -10). The *Close-call details*
+  column shows the kinds, overkill, the victim's naut and HP, your HP, the ability and the exact death time.
+* **Advanced: results file / Load file** loads an existing moments.json (scoped the same way). Per-replay
+  records (`Replay_*.json`) are refused there, and `analyze` skips broken records instead of failing.
+* **Stop** kills the script and the game instances it started, nothing else.
+
+**Explanations.** Every setting, button and checkbox has a hover explanation (`gui/tips.py`, attached by
+widget text or by the variable behind an input). **Names** of characters and maps are shown as the game shows
+them (Ayla, Ribbit IV, ...). **Icon:** the window uses the icon of the user's own `Awesomenauts.exe`
+(extracted once to `%LOCALAPPDATA%\nautsexport\game_icon.ico`); the tool itself ships no game artwork.
 
 **3 Export.** Every `jobs.Settings` option: quality (`QUALITY`, default nvenc), CQ, encoder flags,
 fps 24/30/60, resolution (the in-game list), camera, slow motion / speed (`SPEEDS`), the eight in-game checkboxes

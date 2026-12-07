@@ -23,7 +23,7 @@ from nautsexport import events as E
 from nautsexport import finders as F
 from nautsexport import game as G
 from nautsexport import jobs as J
-from nautsexport.replays import Replay, class_name, display_name
+from nautsexport.replays import Replay, class_name, display_name, map_display_name, map_id
 
 WINDOW_SIZES = ("", "1920x1080", "1600x900", "1280x720", "960x540", "640x360")
 RESOLUTIONS = ("3840x2160", "2560x1440", "2048x1152", "1920x1080", "1600x900", "1280x720",
@@ -145,7 +145,7 @@ def replay_row(r: Replay) -> dict:
     lp = r.local_player
     return {
         "date": dt.strftime("%Y-%m-%d %H:%M") if dt else r.name,
-        "map": r.map,
+        "map": map_display_name(r.map),
         "length": mmss(r.duration),
         "version": r.version,
         "player": lp.name if lp else "-",
@@ -190,7 +190,7 @@ def filter_replays(replays: Iterable[Replay], f: ReplayFilter) -> list[Replay]:
             continue
         if f.version and str(r.version) != str(f.version):
             continue
-        if f.map and r.map != f.map:
+        if f.map and r.map != map_id(f.map):
             continue
         if d0 or d1:
             dt = replay_datetime(r)
@@ -215,7 +215,7 @@ def filter_replays(replays: Iterable[Replay], f: ReplayFilter) -> list[Replay]:
 def distinct(replays: Iterable[Replay]) -> dict:
     """Values for the filter dropdowns."""
     rs = list(replays)
-    return {"maps": sorted({r.map for r in rs if r.map}),
+    return {"maps": sorted({map_display_name(r.map) for r in rs if r.map}),
             "versions": sorted({r.version for r in rs}),
             "classes": sorted({p.class_name for r in rs for p in r.players if p.class_name})}
 
@@ -407,12 +407,27 @@ def default_moments_path() -> Path | None:
     return p if p.exists() else None
 
 
-def closecall_command(action: str, cls: str = "Vampire", player: str = "", limit: int | None = None,
-                      out: str | Path | None = None) -> list[str]:
+def closecall_readable(r: Replay) -> bool:
+    """The close-call extractor reads replays of game versions 414-423 (5.0 and newer)."""
+    return 414 <= (r.version or 0) <= 423
+
+
+CLOSECALL_TIPS = {
+    "single": "Kills that were not part of a double/triple kill.",
+    "just_enough": "The final hit did barely more damage than the victim had left (little overkill).",
+    "low_hp_player": "Kills made while you (the tracked player) were at 20% health or less.",
+    "skillshot_kill": "The finishing blow was an aimed ability (e.g. Ayla's Evil Eye), not an auto-attack.",
+    "ability_kill": "The finishing blow was any ability (also non-aimed ones).",
+}
+
+
+def closecall_command(action: str, cls: str = "", player: str = "", limit: int | None = None,
+                      out: str | Path | None = None, replay_file: str | Path | None = None) -> list[str]:
     # the packaged app runs the script through its own .exe (see nauts_gui.main: --closecall)
     cmd = [sys.executable, "--closecall", action] if FROZEN else [sys.executable, "-u", str(CLOSECALL_SCRIPT), action]
     if action == "extract":
-        cmd += ["--class", cls or "Vampire"]
+        if cls and not replay_file:
+            cmd += ["--class", cls]
         if limit:
             cmd += ["--limit", str(int(limit))]
     elif action == "analyze":
@@ -421,6 +436,8 @@ def closecall_command(action: str, cls: str = "Vampire", player: str = "", limit
         raise GuiError(f"unknown close-call action {action}")
     if player:
         cmd += ["--player", player]
+    if replay_file:
+        cmd += ["--replay-file", str(replay_file)]
     return cmd
 
 

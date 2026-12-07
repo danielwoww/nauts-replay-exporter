@@ -66,6 +66,30 @@ CHARACTERS.update({"froggy": "Dasher", "qitara": "Gantlet", "cmdrrocket": "Wakuw
                    "deadlift": "Crumple", "skolldir": "Brute", "vinnie": "Bird", "spike": "Bird"})
 
 
+# internal map names (Replays.info "map") -> the names the game shows (localization keys Level_<map>)
+MAP_NAMES = {
+    "Main": "Ribbit IV",
+    "Mainnight": "Aiguillon",
+    "Multiplayer2": "AI Station 205",
+    "Multiplayer3": "AI Station 404",
+    "Multiplayer4": "Sorona",
+    "Starstorm1": "Starstorm",
+}
+
+
+def map_display_name(map_id: str) -> str:
+    """'Main' -> 'Ribbit IV'; unknown (e.g. workshop) maps pass through unchanged."""
+    return MAP_NAMES.get(map_id, map_id)
+
+
+def map_id(name: str) -> str:
+    """Inverse of map_display_name; internal names pass through."""
+    for k, v in MAP_NAMES.items():
+        if name.strip().lower() in (k.lower(), v.lower()):
+            return k
+    return name
+
+
 def display_name(cls: str, short: bool = False) -> str:
     """'Vampire' -> 'Ayla'; unknown classes pass through unchanged."""
     names = DISPLAY_NAMES.get(cls)

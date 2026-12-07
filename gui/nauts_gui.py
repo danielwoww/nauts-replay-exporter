@@ -33,9 +33,55 @@ from nautsexport.replays import DISPLAY_NAMES, display_name  # noqa: E402
 
 import core as C                                           # noqa: E402
 import setup_app as SA                                     # noqa: E402
+import tips as TIPS                                        # noqa: E402
 from nautsexport import __version__                        # noqa: E402
 
 CHECK, UNCHECK = "☑", "☐"
+
+
+class Tooltip:
+    """Explanation that pops up while the mouse rests on a widget."""
+
+    def __init__(self, widget, text: str, delay: int = 450):
+        self.widget, self.text, self.delay = widget, text, delay
+        self.win = None
+        self.job = None
+        widget.bind("<Enter>", self._schedule, add="+")
+        widget.bind("<Leave>", self._hide, add="+")
+        widget.bind("<ButtonPress>", self._hide, add="+")
+
+    def _schedule(self, _ev=None):
+        self._cancel()
+        self.job = self.widget.after(self.delay, self._show)
+
+    def _cancel(self):
+        if self.job:
+            self.widget.after_cancel(self.job)
+            self.job = None
+
+    def _show(self):
+        if self.win or not self.text:
+            return
+        x = self.widget.winfo_rootx() + 12
+        y = self.widget.winfo_rooty() + self.widget.winfo_height() + 4
+        self.win = tw = tk.Toplevel(self.widget)
+        tw.wm_overrideredirect(True)
+        tw.wm_geometry(f"+{x}+{y}")
+        tk.Label(tw, text=self.text, justify="left", background="#ffffe8", relief="solid", borderwidth=1,
+                 wraplength=420, font=("Segoe UI", 9), padx=6, pady=4).pack()
+
+    def _hide(self, _ev=None):
+        self._cancel()
+        if self.win:
+            self.win.destroy()
+            self.win = None
+
+
+def tip(widget, text: str):
+    """Attach a hover explanation to a widget (returns the widget)."""
+    if text:
+        Tooltip(widget, text)
+    return widget
 INSERT_CHUNK = 1500                                        # Treeview rows inserted per UI tick
 
 
@@ -202,6 +248,8 @@ class App:
         self._build_statusbar()
         self._poll()
         self._server_tick()
+        self.n_tips = TIPS.apply(self, tip)       # hover explanations on every setting
+        self.set_game_icon()
         self.setup_win = None
         self.auto_setup = load_on_start          # open the setup window if something is missing (first status)
         self.refresh_status()
@@ -291,8 +339,18 @@ class App:
             self.game_var.set(d)
             self.apply_game_dir()
 
+    def set_game_icon(self):
+        """Window/taskbar icon: the icon of the user's own Awesomenauts.exe (not shipped with this tool)."""
+        try:
+            ico = SA.game_icon(self.game)
+            if ico:
+                self.root.iconbitmap(default=str(ico))
+        except Exception:                                   # noqa: BLE001 - cosmetic only
+            pass
+
     def apply_game_dir(self):
         self.game = C.find_game(self.game_var.get().strip())
+        self.set_game_icon()
         if not self.game:
             self.error(f"Awesomenauts.exe not found in {self.game_var.get()}")
         self.refresh_status()
@@ -486,7 +544,7 @@ class App:
     # ================================================================ tab 2: moments
     def _build_moments_tab(self):
         t = self.tab_moments
-        f = ttk.LabelFrame(t, text="Find moments (in the filtered replays)", padding=4)
+        f = ttk.LabelFrame(t, text="Find moments (no game needed)", padding=4)
         f.pack(fill="x", padx=4, pady=4)
         self.mq_kinds = {k: tk.BooleanVar(value=(k == "multikills")) for k in C.KINDS}
         r0 = ttk.Frame(f); r0.pack(fill="x")
@@ -554,7 +612,7 @@ class App:
 
     # ---------------------------------------------------------------- close calls
     def _build_closecall_frame(self, t):
-        f = ttk.LabelFrame(t, text="Close calls (analysis/closecall: kills found in the recorded replay data)", padding=4)
+        f = ttk.LabelFrame(t, text="Close calls (read from the health/damage data recorded in the replays)", padding=4)
         f.pack(fill="x", padx=4, pady=(0, 4))
         self.cc_frame = f
         dp = C.default_moments_path()
@@ -563,56 +621,70 @@ class App:
                          for k in C.CLOSECALL_KINDS}
         self.cc_unreliable = tk.BooleanVar(value=False)
         self.cc_pre = tk.DoubleVar(value=6.0); self.cc_post = tk.DoubleVar(value=3.0)
-        self.cc_class = tk.StringVar(value="Ayla"); self.cc_limit = tk.StringVar(value="")
-        r0 = ttk.Frame(f); r0.pack(fill="x")
-        ttk.Label(r0, text="moments.json").pack(side="left")
-        ttk.Entry(r0, textvariable=self.cc_path, width=48).pack(side="left", padx=2, fill="x", expand=True)
-        ttk.Button(r0, text="...", width=3, command=self.browse_closecall).pack(side="left")
-        self.btn_cc_load = ttk.Button(r0, text="Load close calls", command=self.load_closecalls)
-        self.btn_cc_load.pack(side="left", padx=(6, 0))
-        r1 = ttk.Frame(f); r1.pack(fill="x", pady=(4, 0))
+        r1 = ttk.Frame(f); r1.pack(fill="x")
         for k in C.CLOSECALL_KINDS:
-            ttk.Checkbutton(r1, text=k, variable=self.cc_kinds[k]).pack(side="left", padx=(0, 6))
-        ttk.Checkbutton(r1, text="include hp_estimate_unreliable", variable=self.cc_unreliable).pack(side="left", padx=6)
+            w = ttk.Checkbutton(r1, text=k.replace("_", " "), variable=self.cc_kinds[k])
+            w.pack(side="left", padx=(0, 6)); tip(w, C.CLOSECALL_TIPS.get(k, ""))
+        w = ttk.Checkbutton(r1, text="include unreliable HP", variable=self.cc_unreliable); w.pack(side="left", padx=6)
+        tip(w, "Also show kills where the victim's health before the final hit couldn't be worked out reliably "
+               "(e.g. heals or shields in the same moment). Off = only trustworthy 'just enough' numbers.")
         ttk.Label(r1, text="pre s").pack(side="left", padx=(8, 0))
-        ttk.Spinbox(r1, from_=0, to=60, textvariable=self.cc_pre, width=4).pack(side="left", padx=2)
+        w = ttk.Spinbox(r1, from_=0, to=60, textvariable=self.cc_pre, width=4); w.pack(side="left", padx=2)
+        tip(w, "Seconds of video before the kill.")
         ttk.Label(r1, text="post s").pack(side="left")
-        ttk.Spinbox(r1, from_=0, to=60, textvariable=self.cc_post, width=4).pack(side="left", padx=2)
+        w = ttk.Spinbox(r1, from_=0, to=60, textvariable=self.cc_post, width=4); w.pack(side="left", padx=2)
+        tip(w, "Seconds of video after the kill.")
         r2 = ttk.Frame(f); r2.pack(fill="x", pady=(4, 0))
-        ttk.Label(r2, text="Extract records: character").pack(side="left")
-        ttk.Combobox(r2, textvariable=self.cc_class, width=16, values=sorted(display_name(c) for c in DISPLAY_NAMES)).pack(side="left", padx=2)
-        ttk.Label(r2, text="limit").pack(side="left")
-        ttk.Entry(r2, textvariable=self.cc_limit, width=5).pack(side="left", padx=(2, 4))
-        ttk.Label(r2, text="(player = 'Track player' above)").pack(side="left", padx=(0, 6))
-        self.btn_cc_extract = ttk.Button(r2, text="Extract", command=self.closecall_extract)
-        self.btn_cc_extract.pack(side="left")
-        self.btn_cc_analyze = ttk.Button(r2, text="Analyze + load", command=self.closecall_analyze)
-        self.btn_cc_analyze.pack(side="left", padx=2)
+        self.btn_cc_find = ttk.Button(r2, text="Find close calls", command=self.find_closecalls)
+        self.btn_cc_find.pack(side="left")
+        tip(self.btn_cc_find, "Finds close calls in the replays chosen above ('all filtered replays' or 'replays "
+            "selected in tab 1'), for the tracked player (empty = whoever recorded the replay).\n\n"
+            "1. Replays that haven't been read yet are read once: the game is started in the background to decode "
+            "them (about 30 s per replay, Steam not needed). Results are kept, so the next time is instant - "
+            "select a few replays in tab 1 to try it quickly.\n"
+            "2. The kills are analysed (a few seconds) and listed below.\n\n"
+            "Works for game versions 5.0 and newer (replays from 2024 on); older replays are skipped.")
         self.btn_cc_stop = ttk.Button(r2, text="Stop", command=self.closecall_stop, state="disabled")
-        self.btn_cc_stop.pack(side="left")
+        self.btn_cc_stop.pack(side="left", padx=2)
+        tip(self.btn_cc_stop, "Stop reading/analysing (replays read so far are kept).")
         self.cc_status = ttk.Label(r2, text="")
         self.cc_status.pack(side="left", padx=8)
+        r3 = ttk.Frame(f); r3.pack(fill="x", pady=(4, 0))
+        ttk.Label(r3, text="Advanced: results file").pack(side="left")
+        w = ttk.Entry(r3, textvariable=self.cc_path, width=48); w.pack(side="left", padx=2, fill="x", expand=True)
+        tip(w, "The analysis result (moments.json). 'Find close calls' writes it for you; you only need this to "
+               "load a file made earlier or elsewhere.")
+        ttk.Button(r3, text="...", width=3, command=self.browse_closecall).pack(side="left")
+        self.btn_cc_load = ttk.Button(r3, text="Load file", command=self.load_closecalls)
+        self.btn_cc_load.pack(side="left", padx=(6, 0))
+        tip(self.btn_cc_load, "List the close calls from this file (only those in the replays chosen above).")
         self.cc_runner: C.ProcessRunner | None = None
         self.cc_has_frida = C.frida_available()
         if not C.closecall_available():
-            for b in (self.btn_cc_load, self.btn_cc_extract, self.btn_cc_analyze):
+            for b in (self.btn_cc_load, self.btn_cc_find):
                 b.config(state="disabled")
-            self.cc_status.config(text="close-call analysis not found in this checkout")
+            self.cc_status.config(text="close-call analysis not found in this installation")
         elif not self.cc_has_frida:
-            self.btn_cc_extract.config(state="disabled")
-            self.cc_status.config(text="Extract needs frida (pip install frida); Analyze/Load work without it")
+            self.cc_status.config(text="note: reading new replays needs the developer setup (frida); "
+                                       "already-read replays work")
 
     def browse_closecall(self):
-        p = self.ask_open(title="Close-call moments", filetypes=[("moments.json", "*.json"), ("All", "*.*")],
+        p = self.ask_open(title="Close-call results", filetypes=[("moments.json", "*.json"), ("All", "*.*")],
                           initialdir=str(C.CLOSECALL_DATA) if C.CLOSECALL_DATA.exists() else None)
         if p:
+            if Path(p).name.startswith("Replay_"):
+                self.error("That is a per-replay record, not a results file. Pick moments.json "
+                           "(or just use 'Find close calls')."); return
             self.cc_path.set(p)
             self.load_closecalls()
 
-    def load_closecalls(self, path=None):
+    def _scope_replays(self):
+        return self.selected_replays() if self.mq_scope.get() == "selected" else list(self.filtered)
+
+    def load_closecalls(self, path=None, scope=None):
         path = path or self.cc_path.get().strip()
         if not path:
-            self.error("Choose a moments.json (Analyze writes one)."); return None
+            self.error("No results yet - click 'Find close calls'."); return None
         if not self.game:
             self.error("Game folder not found."); return None
         try:
@@ -620,27 +692,69 @@ class App:
         except (tk.TclError, ValueError):
             self.error("pre/post must be numbers"); return None
         kinds = [k for k, v in self.cc_kinds.items() if v.get()]
+        names = set(scope) if scope is not None else {r.name for r in self._scope_replays()}
         try:
             clips = C.load_closecall(Path(path), G.replays_dir(self.game), kinds, self.cc_unreliable.get(), pre, post,
                                      replays_by_name=self.by_name, player=self.mq_player.get().strip(),
                                      existing=self.clips.values() if self.mq_append.get() else ())
         except C.GuiError as e:
             self.error(str(e)); return None
+        if names:
+            clips = [c for c in clips if c.replay in names]
         if not self.mq_append.get():
             self.clips = {}
             self.mo_tree.set_rows([])
         self._add_clips(clips)
-        self.set_msg(f"loaded {len(clips)} close calls from {Path(path).name}")
+        self.set_msg(f"{len(clips)} close calls in {len(names) if names else 'all'} replays")
+        self.cc_status.config(text=f"{len(clips)} close calls found")
         return clips
+
+    def find_closecalls(self):
+        if not self.game:
+            self.error("Game folder not found."); return None
+        if not [k for k, v in self.cc_kinds.items() if v.get()]:
+            self.error("Tick at least one kind of close call."); return None
+        rs = [r for r in self._scope_replays() if C.closecall_readable(r)]
+        if not rs:
+            self.error("No replays to look in: choose 'all filtered replays' or select replays in tab 1 "
+                       "(close calls need game version 5.0 or newer)."); return None
+        names = [r.name for r in rs]
+        C.CLOSECALL_DATA.mkdir(parents=True, exist_ok=True)
+        scope_file = C.CLOSECALL_DATA / "_scope.txt"
+        scope_file.write_text("\n".join(names), encoding="utf-8")
+        missing = [n for n in names if not (C.CLOSECALL_DATA / f"{n}.json").exists()]
+        out = C.CLOSECALL_DATA / "moments.json"
+        player = self.mq_player.get().strip()
+        analyze = C.closecall_command("analyze", player=player, out=out, replay_file=scope_file)
+
+        def load():
+            self.cc_path.set(str(out))
+            self.load_closecalls(str(out), scope=names)
+
+        def run_analyze():
+            self._cc_run(analyze, f"analysing {len(names)} replays ...", load)
+        if len(missing) > 10 and self.cc_has_frida and not self.confirm(
+                f"{len(missing)} of these {len(names)} replays haven't been read yet. Reading them takes about "
+                f"{max(1, round(len(missing) * 0.5))} minutes (once; the game runs in the background).\n\n"
+                "Continue? (Tip: select a few replays in tab 1 and choose 'replays selected in tab 1'.)"):
+            return None
+        if missing and self.cc_has_frida:
+            extract = C.closecall_command("extract", player=player, replay_file=scope_file)
+            return self._cc_run(extract, f"reading {len(missing)} new replays (game runs in the background) ...",
+                                run_analyze)
+        if missing:
+            self.log(f"close calls: {len(missing)} of {len(names)} replays haven't been read yet and need the "
+                     f"developer setup (frida) to read; using the other {len(names) - len(missing)}")
+        return self._cc_run(analyze, f"analysing {len(names)} replays ...", load)
 
     def _cc_run(self, cmd, label, after=None):
         if self.cc_runner and self.cc_runner.running():
             self.error("A close-call job is already running."); return None
-        for b in (self.btn_cc_extract, self.btn_cc_analyze, self.btn_cc_load):
+        for b in (self.btn_cc_find, self.btn_cc_load):
             b.config(state="disabled")
         self.btn_cc_stop.config(state="normal")
         self.cc_status.config(text=label)
-        self.log("close calls: " + " ".join(cmd[2:]))
+        self.log("close calls: " + label)
 
         def line(text):
             self.post(self.log, "closecall: " + text)
@@ -656,35 +770,25 @@ class App:
     def _cc_finished(self, code, after):
         stopped = self.cc_runner.stopped if self.cc_runner else False
         self.btn_cc_stop.config(state="disabled")
-        self.btn_cc_load.config(state="normal"); self.btn_cc_analyze.config(state="normal")
-        if self.cc_has_frida:
-            self.btn_cc_extract.config(state="normal")
-        msg = "stopped" if stopped else ("done" if code == 0 else f"failed (exit code {code}, see the log)")
+        self.btn_cc_load.config(state="normal"); self.btn_cc_find.config(state="normal")
+        msg = "stopped" if stopped else ("done" if code == 0 else f"failed (exit code {code}, see the log in tab 3)")
         self.cc_status.config(text=msg)
         self.log(f"close calls: {msg}")
         if code == 0 and not stopped and after:
             after()
 
+    # kept for scripts/tests: the old two-step entry points
     def closecall_extract(self):
-        if not self.cc_has_frida:
-            self.error("Extract needs frida: pip install frida"); return None
-        if C.steam_running() is False:
-            self.error("Steam is not running - the extractor starts the game, start Steam first."); return None
-        lim = self.cc_limit.get().strip()
-        if lim and not lim.isdigit():
-            self.error("limit must be a whole number"); return None
-        cmd = C.closecall_command("extract", C.label_to_class(self.cc_class.get()) or "Vampire",
-                                  self.mq_player.get().strip(), int(lim) if lim else None)
-        return self._cc_run(cmd, "extracting (starts game instances, ~0.3 s/replay) ...")
+        return self.find_closecalls()
 
     def closecall_analyze(self, out=None):
-        out = Path(out or self.cc_path.get().strip() or (C.CLOSECALL_DATA / "moments.json"))
+        out = Path(out or (C.CLOSECALL_DATA / "moments.json"))
         cmd = C.closecall_command("analyze", player=self.mq_player.get().strip(), out=out)
 
         def after():
             self.cc_path.set(str(out))
             self.load_closecalls(str(out))
-        return self._cc_run(cmd, "analyzing ...", after)
+        return self._cc_run(cmd, "analysing ...", after)
 
     def closecall_stop(self):
         if self.cc_runner and self.cc_runner.running():
@@ -1365,6 +1469,11 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if a.selftest:
         sys.exit(selftest(a.game_dir))
+    try:                                          # own taskbar button/icon instead of python.exe's
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("NautsReplayExporter.GUI")
+    except Exception:                                       # noqa: BLE001
+        pass
     root = tk.Tk()
     if SA.frozen() and not SA.running_installed():
         root.withdraw()

@@ -96,10 +96,19 @@ def extract_replay(inst: Instance, rep) -> dict:
             "players": [vars(p) for p in rep.players], "blocks": blocks}
 
 
+def replay_list(args) -> list[str]:
+    """--replay names plus the names in --replay-file (one per line)."""
+    names = list(args.replay or [])
+    if getattr(args, "replay_file", None):
+        names += [ln.strip() for ln in Path(args.replay_file).read_text(encoding="utf-8").splitlines() if ln.strip()]
+    return names
+
+
 def select(args):
     reps = []
-    if args.replay:
-        for name in args.replay:
+    names = replay_list(args)
+    if names:
+        for name in names:
             r = read_replay(REPLAYS / name)
             if r: reps.append(r)
         return reps
@@ -308,9 +317,20 @@ def ability_of(m, ctx):
 
 def cmd_analyze(args):
     out = []
+    only = set(replay_list(args))
     for f in sorted(DATA.glob("Replay_*.json")):
-        data = json.loads(f.read_text(encoding="utf-8"))
+        if only and f.stem not in only:
+            continue
+        try:
+            data = json.loads(f.read_text(encoding="utf-8"))
+            if not isinstance(data, dict) or "replay" not in data:
+                raise ValueError("not a replay record")
+        except (OSError, ValueError) as e:
+            print(f"{f.name}: skipped ({e}) - extract it again", flush=True)
+            continue
         rep = read_replay(REPLAYS / data["replay"])
+        if rep is None:
+            continue
         player = args.player or (rep.local_player.name if rep.local_player else "")
         out += analyze_replay(data, kills(rep), player)
     Path(args.o).write_text(json.dumps(out, indent=1), encoding="utf-8")
@@ -322,8 +342,10 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     e = sub.add_parser("extract"); e.add_argument("--player", default=""); e.add_argument("--class", dest="cls", default="Vampire")
     e.add_argument("--limit", type=int); e.add_argument("--replay", nargs="*"); e.add_argument("--force", action="store_true")
+    e.add_argument("--replay-file", help="text file with one replay folder name per line")
     e.add_argument("--per-instance", type=int, default=12)
     a = sub.add_parser("analyze"); a.add_argument("--player", default=""); a.add_argument("-o", default="moments.json")
+    a.add_argument("--replay", nargs="*"); a.add_argument("--replay-file", help="only these replays (one name per line)")
     args = ap.parse_args(argv)
     {"extract": cmd_extract, "analyze": cmd_analyze}[args.cmd](args)
 

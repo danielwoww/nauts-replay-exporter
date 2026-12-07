@@ -306,7 +306,7 @@ class App:
     def _show_status(self, info):
         self.status = info
         st = info.get("steam")
-        self.st_steam.config(text="Steam: " + ("running" if st else "NOT running (needed for export)" if st is False else "?"))
+        self.st_steam.config(text="Steam: " + ("running" if st else "not running (offline mode)" if st is False else "?"))
         if not info.get("game"):
             self.st_dll.config(text="exporter: -"); self.st_ffmpeg.config(text="ffmpeg: -")
             return
@@ -1041,8 +1041,6 @@ class App:
     def server_start(self):
         if not self.game:
             self.error("Game folder not found."); return None
-        if C.steam_running() is False:
-            self.error("Steam is not running - start Steam first."); return None
         try:
             n = int(self.v["workers"].get())
         except (tk.TclError, ValueError):
@@ -1084,7 +1082,7 @@ class App:
             self.error("Game folder not found."); return None
         self.refresh_status()
         if C.steam_running() is False:
-            self.error("Steam is not running - start Steam first (the game cannot export without it)."); return None
+            self.log("Steam is not running - exporting in offline mode (the 'Connecting to Steam' popup is closed)")
         try:
             gs = self.get_gui_settings()
             settings = gs.to_settings(self.game)

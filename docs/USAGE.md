@@ -144,12 +144,17 @@ codec 1                      # 0/1/2 MPEG1 optimal/high/low, 3/4 x264 high/avera
 flags 11010101               # minimap chat topbar gameplayMessages boughtItems skillDock music sound
 encoder -vcodec h264_nvenc -preset p4 -rc vbr -cq 21 -b:v 0 -pix_fmt yuv420p   # flags for codec 3
 speed 1                      # playback speed while recording (0.125 .. 8, powers of two)
+offline 1                    # default: without Steam, close the "Connecting to Steam" popup (0 = leave it)
 # clip <id> <replayFolder> <replayID> <startSeconds> <durationSeconds> [key=value ...]
 clip a Replay_2026_04_30_19_17_11 109775243519868624 106 13
 clip b Replay_2026_04_30_19_17_11 109775243519868624 113 2 camera=overview
 clip c Replay_2026_04_18_14_34_34 109775242304916312 49 14 player=Some%20Name codec=3 flags=11111111
 clip d Replay_2026_04_18_14_34_34 109775242304916312 55 4 speed=0.25
 ```
+
+Steam doesn't have to be running: the DLL then closes the game's "Connecting to Steam" popup itself
+(offline mode, logged as `connection popup: running main.connectingAtStart = false`). Extra switches:
+`-nautswindow WxH`, `-nautshidden`, `-nautsnooffline`, `-nautsdiag` (logs every menu action as it runs).
 
 The game writes `<job>.log` (progress, player names found, timings) and `<job>.result`
 (`done <id> <file>`, `fail <id> <reason>`, `info <id> bounds L R T B`, `exit`) and quits when done.

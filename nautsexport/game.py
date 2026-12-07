@@ -35,12 +35,15 @@ def steam_running() -> bool:
     return "steam.exe" in out.lower()
 
 
-def require_steam() -> None:
-    """Without Steam the game shows an "Establishing connection... Connecting to Steam" dialog that ends up
-    in every exported video."""
-    if not steam_running() and not os.environ.get("NAUTS_NO_STEAM_CHECK"):
-        raise SystemExit("Steam is not running - start Steam first (without it the game's 'Connecting to Steam' "
-                         "dialog is recorded into every clip)")
+def require_steam(log=print) -> None:
+    """Without a Steam login the game shows an "Establishing connection... Connecting to Steam" popup. The
+    exporter DLL closes it the way the game's own "Play offline" button does (offline mode), so Steam is not
+    needed; set NAUTS_REQUIRE_STEAM=1 to refuse to export without it (the old behaviour)."""
+    if steam_running():
+        return
+    if os.environ.get("NAUTS_REQUIRE_STEAM"):
+        raise SystemExit("Steam is not running - start Steam first (NAUTS_REQUIRE_STEAM is set)")
+    log("Steam is not running - exporting in offline mode (the DLL closes the 'Connecting to Steam' popup)")
 
 
 def is_running() -> bool:

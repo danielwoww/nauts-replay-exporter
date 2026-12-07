@@ -16,8 +16,8 @@ python gui\nauts_gui.py --selftest           # build the window, load replays, f
 python gui\nauts_gui.py --autoclose 5        # open the normal window and close it after 5 s
 ```
 
-The script adds the repository root to `sys.path` itself, so no install is needed. Steam must be running
-to export (the game needs it); the status bar shows whether it is.
+The script adds the repository root to `sys.path` itself, so no install is needed. Steam doesn't have to
+be running (exports use offline mode then); the status bar shows whether it is.
 
 ## Features
 

@@ -232,7 +232,7 @@ def export(clips: list[Clip], s: Settings, log=print) -> dict:
     for c in clips:
         if c.speed is not None and c.speed not in SPEEDS:
             raise SystemExit(f"clip {c.id}: speed must be one of {SPEEDS}")
-    G.require_steam()
+    G.require_steam(log)
     G.install_exporter(game)
     out_dir = Path(s.output); out_dir.mkdir(parents=True, exist_ok=True)
     enc = G.encoder_dir(game)
@@ -286,7 +286,7 @@ def export(clips: list[Clip], s: Settings, log=print) -> dict:
                         r.update(status="ok", file=str(out))
                         if connection_dialog_recorded(out):
                             r.update(status="dialog", error="the game's connection dialog was recorded - "
-                                     "re-export this clip (is Steam running?)")
+                                     "re-export this clip (job directive 'offline 0' set, or an unknown game state)")
                             log(f"{cid}: WARNING connection dialog recorded in {out.name}")
                         if c.snapshot is not None:
                             png = out.with_suffix(".png")

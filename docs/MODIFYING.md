@@ -62,6 +62,9 @@ All addresses are virtual addresses for image base `0x400000` (the exe is ASLR-r
 | `0x10879e0` | global: `SteamManager*` | +8 = `SteamAPI_Init()` succeeded (`0x88d2a0`) |
 | `0x60c980` | computes the "Network" menu variables each frame | struct = `*(menu manager+0xe0)` (ctor `0x60c8f0`); names/offsets registered in `0x60cc80`: +0x14 isConnectedToCloud, +0x16 isConnectingToCloud, +0x18 offlineModeEnabled, +0x1a isSignedInOffline, +0x1b isWaitingForSteamAuthentication, +0x2c isInQueue, +0x2d hasInitialUserdata, +0x2e hasUserId |
 | `0x60cc4c` | `mov byte [esi+0x2e], 0` | Network.hasUserId = false (no Steam user id); patching the immediate to 1 enables the greyed-out "Play offline" button |
+| `0x6da7b0` | menu action entry: `execute(ctx, instance)` | thiscall, `ret 8`; entry vtable `0xf201c4`: +0x18 id, +0x1c parent node, +0x38 action type (`0x6969c0` = names), +0x3c action object (its vt[2](ctx, instance) does the work). Hooked (7 stolen bytes) to learn ctx/instance per menu tree |
+| `0xf1b0f0` / `0xf205e0` / `0xf140bc` | menu tree root / if-node / event-handler block vtables | nodes: +0x18 id, +0x1c parent, +0x20/+0x24 child vector (12-byte elements, node at +8); event handlers are not in the child vectors |
+| (data) | `Assign_Variable main.connectingAtStart = false` | Assign action object: variable name std::string at +0xc, value ("false") std::string at +0x58; the DLL runs this entry to close the connection popup |
 
 Export options struct (0x58 bytes, `ExportOptions` in the C file):
 

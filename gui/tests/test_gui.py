@@ -472,13 +472,14 @@ class AppTests(unittest.TestCase):
         self.assertEqual(a.results_list.size(), 2)
         self.assertIn("2/2", a.ex_label.cget("text"))
         a.cancel_export()                                 # no-op when idle
-        # Steam missing -> friendly error, nothing started
-        C.steam_running = lambda: False
+        # Steam missing -> exports still start (offline mode)
+        J.export, C.steam_running = fake_export, (lambda: False)
         try:
-            self.assertIsNone(a.start_export())
+            r = a.start_export()
+            self.assertIsNotNone(r)
+            self.assertTrue(UI.wait_until(a, lambda: not r.running() and str(a.btn_export.cget("state")) == "normal", 10))
         finally:
-            C.steam_running = orig_steam
-        self.assertIn("Steam", self.msgs[-1][1])
+            J.export, C.steam_running = orig_export, orig_steam
         a.mo_tree.set_checked(a.mo_tree.order, False)
         self.assertIsNone(a.start_export())
 
@@ -679,10 +680,7 @@ class AppTests(unittest.TestCase):
     def test_server_errors(self):
         a = self.app
         orig = (UI.S.start, C.steam_running)
-        C.steam_running = lambda: False
         try:
-            self.assertIsNone(a.server_start())
-            self.assertIn("Steam", self.msgs[-1][1])
             C.steam_running = lambda: True
             def boom(*x, **k):
                 raise SystemExit("Steam is not running - start Steam first")

@@ -45,7 +45,7 @@ def running_queues() -> list[dict]:
 def start(count: int = 1, game_dir=None, wait: bool = True, log=print, window: str = "",
           hidden: bool = False) -> list[dict]:
     game = G.game_dir(game_dir)
-    G.require_steam()
+    G.require_steam(log)
     G.install_exporter(game)
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     servers = [s for s in _load() if pid_alive(s["pid"])]

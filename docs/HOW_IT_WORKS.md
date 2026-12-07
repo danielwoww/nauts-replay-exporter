@@ -77,14 +77,20 @@ Window and connection:
   using the `Config.txt` values; the DLL hooks that import and changes the size/flags on the way in (no
   `Config.txt` edit), and hides the window once it exists. The encoder renders off-screen at the export
   resolution, so window size and visibility don't affect the videos (tested: hidden window, 1080p output).
-* **Steam / connection screen** — without Steam (or when the back-end can't be reached) the game shows an
-  "Establishing connection... Connecting to Steam" screen that is recorded into clips. `export` refuses to
-  start without `steam.exe`, and every finished video is checked for that screen (two full-width teal lines
-  at 43 %/57 % height); affected clips get `"status": "dialog"`. The screen is a menu popup
-  (`M_popup_connecting`) driven by the "Network" menu variables; no reliable way to close it from the DLL has
-  been found yet (FEATURE_IDEAS.md item 21). The `offline 1` directive / `-nautsoffline` switch runs the
-  "Play offline" action (`Switch_To_Offline`, `0x60bc40`) when `SteamAPI_Init` failed; it no longer crashes
-  (the old crash was a calling-convention bug: the handler is `ret 8`), but the popup stays.
+* **Steam / connection screen (offline mode)** — without a Steam login the game shows an "Establishing
+  connection... Connecting to Steam" popup on top of everything, which the encoder would record. The popup
+  belongs to the data-driven "main" menu and stays while the menu-script variable `main.connectingAtStart`
+  is true. The game's own "Play offline" button (enabled only when `Network.hasUserId`) leads to the main
+  menu's handler `if (main.connectingAtStart) { on "skip": Assign_Variable main.connectingAtStart = false }`.
+  When `SteamAPI_Init` failed (SteamManager `0x10879e0`+8 is 0), the DLL runs that same action entry once the
+  menu is up: it hooks the menu's action-entry execute method (`0x6da7b0`) to learn each menu tree's running
+  instance (ctx/instance), finds the `Assign_Variable main.connectingAtStart = "false"` entry in the entry
+  pool next to an executed entry of the main menu tree, and calls `execute(ctx, instance)` on the game
+  thread. With Steam logged in nothing happens. `offline 0` (job file) / `-nautsnooffline` turns it off.
+  Every finished video is still checked for the popup (two full-width teal lines at 43 %/57 % height);
+  affected clips get `"status": "dialog"`. `export` no longer needs Steam (`NAUTS_REQUIRE_STEAM=1` restores
+  the old check). Not handled: Steam running but its back-end unreachable (SteamAPI_Init succeeds, the popup
+  can still appear).
 
 Two more in-memory changes per job:
 * **`encoder <flags>`** — the codec→flags function pushes the address of the x264-high flag string

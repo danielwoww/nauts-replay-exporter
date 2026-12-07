@@ -25,8 +25,8 @@ python -m nautsexport export clips.json --workers 2 --no-topbar --no-music
 * **Slow motion / fast forward** – record at 0.125×–8× playback speed.
 
 > ⚠️ Works with the current Steam build of Awesomenauts (**build 423, "Version 5.0.1a"**), and exports
-> replays of versions 412 (4.7.2) and 414–423 — see [docs/OLD_REPLAYS.md](docs/OLD_REPLAYS.md). Steam must be
-> running. It is an unofficial modification for personal use; it never touches online play.
+> replays of versions 412 (4.7.2) and 414–423 — see [docs/OLD_REPLAYS.md](docs/OLD_REPLAYS.md). Steam doesn't
+> have to be running (offline mode). It is an unofficial modification for personal use; it never touches online play.
 
 ## Documentation
 

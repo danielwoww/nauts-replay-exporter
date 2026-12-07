@@ -40,25 +40,12 @@ export servers (`server start`), condition-based waits and per-clip timing in `r
 ## Wider support
 16. ~~Build 412 (4.7.2) replays~~ – done: the current game plays them with a player-id width switch
     (docs/OLD_REPLAYS.md), no old install needed.
-21. **Exports without Steam** (connection popup) – findings so far:
-    - No existing switch: the exe reads no command line of its own (only the CRT touches `GetCommandLine`),
-      `Config.txt` has no offline key, `steam_appid.txt` is already present (it only prevents the Steam
-      relaunch), and Steam's own offline mode needs a running Steam client.
-    - The old "crash on Play offline" was our bug: `Switch_To_Offline` (`0x60bc40`) is `ret 8` and the DLL
-      called it without stack arguments. Fixed; calling it is harmless but the popup stays (it only sets
-      network object +0x2d, which is uninitialised, i.e. usually already non-zero).
-    - The popup `M_popup_connecting` reads the "Network" menu variables (struct at menu manager+0xe0,
-      updated by `0x60c980`). Its "Play offline" button is greyed out by `!Network.hasUserID`; patching
-      `0x60cc4c` (`mov byte [esi+0x2e],0` -> 1) enables the button, but the popup still stays.
-    - Forcing isConnectedToCloud / !isConnecting / !isWaitingForSteamAuthentication (menu variables only, or
-      the real network object fields +0x2c/+0x40) only turns the spinner into a check mark.
-    - Injected input doesn't reach the menu: posted window messages and synthetic SDL events (motion, button,
-      active-event via an `SDL_PollEvent` hook) had no effect. The input path (event queue `0x830fe0` ->
-      `0x9085f0`, partly unreadable in Ghidra) is the next thing to read.
-    - Next leads: (1) find the menu button whose action list holds the `Switch_To_Offline` action instance
-      (vtable `0xf14078`, two instances in the heap) and call its press handler from the frame hook;
-      (2) the menu-script variable `main.connectingAtStart` (gates the main menu and chat, set by menu
-      actions): find its storage and what clears it; (3) skip the popup layer in the encoder's render pass.
+21. ~~Exports without Steam~~ – done (offline mode, docs/HOW_IT_WORKS.md): the DLL runs the main menu's
+    `main.connectingAtStart = false` action, which is what the game's "Play offline" button leads to. Dead
+    ends found on the way: there is no command-line or Config.txt offline switch; `Switch_To_Offline`
+    (`0x60bc40`, `ret 8` - the old crash was calling it without stack arguments) doesn't close the popup;
+    forcing the Network menu variables or the Steam network object fields doesn't either; synthetic SDL
+    input doesn't reach the menu. Still open: the case "Steam running but back-end unreachable".
 22. **Vsync off in export mode** – measured ~13 % faster rendering with vsync off; set the D3D present
     interval to immediate from the DLL (don't touch Config.txt).
 17. **Other languages** – the kill-feed parser assumes English game text; add patterns per localisation.

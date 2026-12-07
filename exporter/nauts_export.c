@@ -7,7 +7,7 @@
  *
  *     Awesomenauts.exe -nautsjob "C:\path\job.txt"        one job, then quit
  *     extra switches: -nautswindow 1280x720 (windowed, Config.txt untouched), -nautshidden (hide the window),
- *                     -nautsoffline (= "offline 1", also works with -nautsserver)
+ *                     -nautsnooffline (= "offline 0", also for -nautsserver), -nautsdiag (log menu actions)
  *     Awesomenauts.exe -nautsserver "C:\path\queue"       stay running; process every <queue>\*.job
  *                                                          (oldest name first), then wait for more; a file
  *                                                          named "quit" in the queue stops the game
@@ -28,8 +28,8 @@
  *     codec 1                    0/1/2 MPEG1 optimal/high/low, 3/4 x264 high/average, 6 custom
  *     flags 1 1 0 1 0 1 0 1      minimap chat topbar gameplayMessages boughtItems skillDock music sound
  *     encoder -vcodec h264_nvenc ...   replace the x264-high flags (codec 3 -> ffmpeg-gpl, .mp4), e.g. NVENC
- *     offline 1                  run the game's "Play offline" action once the menu is up (only without Steam;
- *                                no crash any more, but the "Connecting to Steam" popup stays - see docs)
+ *     offline 0                  keep the "Connecting to Steam" popup (default 1: without a Steam login the DLL
+ *                                closes it like the game's "Play offline" button, so it isn't recorded)
  *     probe 1                    log camera values for 30 s after a replay loads (for development)
  *   Clips:
  *     clip <id> <replayFolder> <replayID> <startSeconds> <durationSeconds> [key=value ...]
@@ -143,7 +143,7 @@ static int    g_nclips, g_cur;
 static Clip   g_def;                         /* defaults for following clips */
 static char   g_jobPath[MAX_PATH], g_logPath[MAX_PATH], g_resPath[MAX_PATH], g_encDir[MAX_PATH];
 static int    g_probe;
-static int    g_offline = 0;                 /* "offline 1" / -nautsoffline: also run the game's "Play offline" action */
+static int    g_offline = 1;                 /* close the connection popup when Steam isn't available ("offline 0" = off) */
 static int    g_winW, g_winH;                /* -nautswindow WxH: windowed instead of the Config.txt mode */
 static BOOL   g_hidden;                      /* -nautshidden: hide the game window (rendering continues) */
 static char   g_encoderFlags[512];           /* "encoder <flags>": replaces the x264-high flags (codec 3) */
@@ -257,6 +257,17 @@ static void patch_bytes(uintptr_t target, const void *bytes, int n) {
     memcpy((void *)target, bytes, n);
     VirtualProtect((void *)target, n, old, &old);
     FlushInstructionCache(GetCurrentProcess(), (void *)target, n);
+}
+
+/* hook with n stolen bytes (whole, position-independent instructions) */
+static void *hookN(uintptr_t target, int n, void *detour) {
+    unsigned char *t = (unsigned char *)VirtualAlloc(NULL, 32, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+    memcpy(t, (void *)target, n);
+    t[n] = 0xE9; *(int *)(t + n + 1) = (int)((target + n) - (uintptr_t)(t + n + 5));
+    unsigned char j[16]; memset(j, 0x90, sizeof j);
+    j[0] = 0xE9; *(int *)(j + 1) = (int)((uintptr_t)detour - (target + 5));
+    patch_bytes(target, j, n);
+    return t;
 }
 
 static void on_frame(void);
@@ -437,28 +448,111 @@ static void set_player_id_width(int replayVersion) {
     xlog("player-id width %d (replay version %d)", width, replayVersion);
 }
 
-/* Without a Steam login (Steam not running, offline, or the back-end unreachable) the menus show an
-   "Establishing connection... Connecting to Steam" popup (M_popup_connecting) on top of everything, and the
-   replay encoder records it into every clip. No way to close it from the DLL has been found yet - see
-   docs/FEATURE_IDEAS.md item 21. SteamManager+8 tells whether SteamAPI_Init succeeded. */
+/* ---------------------------------------------------------------- connection popup (exports without Steam)
+   Without a Steam login (Steam not running, offline, or the back-end unreachable) the menus show an
+   "Establishing connection... Connecting to Steam" popup on top of everything, and the replay encoder records
+   it into every clip. The popup belongs to the "main" menu and stays while the menu-script variable
+   main.connectingAtStart is true. The game's own "Play offline" button (enabled only when Network.hasUserId)
+   ends up running the main menu's handler  if (main.connectingAtStart) { on "skip": Assign_Variable
+   main.connectingAtStart = false }  - the DLL runs that same Assign_Variable entry itself.
+
+   Menu scripts are trees of nodes: +0x18 id, +0x1c parent, children at +0x20/+0x24 (12-byte elements, the
+   node pointer at +8). Action entries (vtable 0xf201c4) hold the action type at +0x38 and the action object
+   at +0x3c; entry method 0x6da7b0 = execute(ctx, instance) (thiscall, ret 8). The ctx/instance belong to the
+   running menu instance, so the DLL learns them by watching which entries of each tree execute. */
+#define A_ENTRY_EXECUTE   0x6da7b0          /* menu action entry: execute(ctx, instance)          */
+#define VT_ENTRY          0xf201c4          /* action entry                                          */
+#define ACT_ASSIGN        1                 /* Assign_Variable                                       */
 static BOOL steam_initialised(void) {
     char *mgr = *(char **)VA(A_STEAM_MANAGER);
     return mgr && mgr[8];
 }
-/* "offline 1": additionally run the "Play offline" button's action (Switch_To_Offline, 0x0e), which sets the
-   Steam network object's offline flag (+0x2d). It does not close the connection popup; only done when
-   SteamAPI_Init failed. The handler is thiscall with two stack arguments it ignores ("ret 8"). */
-static void go_offline(void) {
-    if (steam_initialised()) { xlog("offline: Steam is initialised - staying online"); return; }
-    void *mgr = *(void **)VA(A_NETWORK_MANAGER);
-    unsigned char *net = (unsigned char *)rd(rd(rd(mgr, 8), 0x24), 0x84);
-    if (!net || !rd(net, 0)) { xlog("offline: network manager not ready"); return; }
-    uintptr_t fn = VA(A_SWITCH_TO_OFFLINE);
-    __asm { push 0
-            push 0
-            xor ecx, ecx
-            call fn }
-    xlog("switched the game to offline mode (net +2d = %d)", net[0x2d]);
+static BOOL g_diag;                          /* -nautsdiag: log menu action entries as they execute */
+static void *g_entryTramp;
+static struct { void *root, *ctx, *inst, *entry; } g_roots[128];
+static volatile LONG g_nroots;
+static int g_diagSeen[0x10000];
+static BOOL readable(const void *p, size_t n) {
+    MEMORY_BASIC_INFORMATION mi;
+    if ((uintptr_t)p < 0x10000 || !VirtualQuery(p, &mi, sizeof mi) || mi.State != MEM_COMMIT) return FALSE;
+    if (mi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) return FALSE;
+    return (uintptr_t)p + n <= (uintptr_t)mi.BaseAddress + mi.RegionSize;
+}
+static void __stdcall on_entry(unsigned char *entry, void *ctx, void *inst, void *ret) {
+    unsigned char *root = entry;
+    for (int i = 0; i < 64 && *(void **)(root + 0x1c); i++) root = *(unsigned char **)(root + 0x1c);  /* tree root */
+    int n = g_nroots, k;
+    for (k = 0; k < n && g_roots[k].root != root; k++) ;
+    if (k == n && n < 128) { g_roots[n].root = root; g_nroots = n + 1; }
+    if (k < 128) { g_roots[k].ctx = ctx; g_roots[k].inst = inst; g_roots[k].entry = entry; }
+    if (g_diag) {
+        unsigned id = *(unsigned *)(entry + 0x18) & 0xffff;
+        if (g_diagSeen[id]++ < 3)
+            xlog("diag entry %p id %#x type %#x obj %p parent %p ctx %p inst %p from %08X", entry, *(unsigned *)(entry + 0x18),
+                 *(unsigned *)(entry + 0x38), *(void **)(entry + 0x3c), *(void **)(entry + 0x1c), ctx, inst,
+                 (unsigned)((uintptr_t)ret - g_base + IMAGE_BASE));
+    }
+}
+__declspec(naked) static void entry_detour(void) {
+    __asm {
+        pushad
+        push [esp + 32]        /* return address */
+        push [esp + 32 + 12]   /* instance */
+        push [esp + 32 + 12]   /* ctx */
+        push ecx               /* entry */
+        call on_entry
+        popad
+        jmp [g_entryTramp]
+    }
+}
+static BOOL std_string_is(const unsigned char *p, const char *text) {   /* MSVC std::string */
+    if (!readable(p, 24)) return FALSE;
+    unsigned size = *(unsigned *)(p + 16), cap = *(unsigned *)(p + 20);
+    if (size != strlen(text)) return FALSE;
+    const char *d = cap >= 16 ? *(const char **)p : (const char *)p;
+    return readable(d, size) && !memcmp(d, text, size);
+}
+static BOOL is_connecting_assign(unsigned char *node) {   /* Assign_Variable main.connectingAtStart = false */
+    unsigned char *act = *(unsigned char **)(node + 0x3c);
+    if (*(unsigned *)(node + 0x38) != ACT_ASSIGN || !readable(act, 0x80) || !std_string_is(act + 0xc, "main.connectingAtStart"))
+        return FALSE;
+    for (int off = 0x24; off <= 0x68; off += 4)
+        if (std_string_is(act + off, "false")) return TRUE;
+    return FALSE;
+}
+/* Event handlers aren't in the trees' child lists, so look for the entry among the action entries allocated
+   next to an entry of the same tree that has executed (entries come from the same pool). */
+static unsigned char *find_connecting_assign(void *root, unsigned char *sample) {
+    MEMORY_BASIC_INFORMATION mi;
+    uintptr_t vt = VA(VT_ENTRY);
+    if (!sample || !VirtualQuery(sample, &mi, sizeof mi) || mi.State != MEM_COMMIT) return NULL;
+    unsigned char *b = (unsigned char *)mi.BaseAddress, *e = b + mi.RegionSize - 0x40;
+    for (unsigned char *p = b; p < e; p += 4) {
+        if (*(uintptr_t *)p != vt || !is_connecting_assign(p)) continue;
+        unsigned char *r = p;
+        for (int i = 0; i < 64 && r && readable(r + 0x1c, 4); i++) {
+            if (!*(void **)(r + 0x1c)) break;
+            r = *(unsigned char **)(r + 0x1c);
+        }
+        if (r == root) return p;
+    }
+    return NULL;
+}
+/* close the connection popup like "Play offline" does; TRUE when done (or not possible) */
+static BOOL close_connection_popup(void) {
+    for (int k = 0; k < g_nroots; k++) {
+        unsigned char *entry = find_connecting_assign(g_roots[k].root, (unsigned char *)g_roots[k].entry);
+        if (!entry) continue;
+        void *ctx = g_roots[k].ctx, *inst = g_roots[k].inst;
+        uintptr_t fn = VA(A_ENTRY_EXECUTE);
+        xlog("connection popup: running main.connectingAtStart = false (entry %p, ctx %p, instance %p)", entry, ctx, inst);
+        __asm { push inst
+                push ctx
+                mov ecx, entry
+                call fn }
+        return TRUE;
+    }
+    return FALSE;
 }
 
 static BOOL search_and_watch(const char *replayId) {
@@ -559,7 +653,7 @@ static BOOL temp_files_exist(const char *folder) {
 }
 
 /* ---------------------------------------------------------------- job state machine (game thread) */
-enum { S_WAIT_MENU, S_LOAD, S_WAIT_HUD, S_SETTLE, S_FOLLOW, S_EXPORT, S_WAIT_ENC, S_NEXT, S_DONE, S_QUIT, S_IDLE };
+enum { S_WAIT_MENU, S_OFFLINE, S_LOAD, S_WAIT_HUD, S_SETTLE, S_FOLLOW, S_EXPORT, S_WAIT_ENC, S_NEXT, S_DONE, S_QUIT, S_IDLE, S_OFFLINE_SETTLE };
 static int   g_state = S_WAIT_MENU;
 static DWORD g_t0, g_frames, g_lastBeat, g_menuSeen;
 static int   g_retried;
@@ -629,12 +723,29 @@ static void on_frame(void) {
         if (g_menuSeen && GetTickCount() - g_menuSeen > 12000) {
             xlog("menu ready");
             xlog("Steam %s", steam_initialised() ? "initialised" : "not available (SteamAPI_Init failed)");
-            if (g_offline) go_offline();
+            if (g_offline && !steam_initialised() && g_entryTramp) { enter(S_OFFLINE); break; }
             reload_replays_from_disk(b);
             enter(g_serverDir[0] ? S_IDLE : S_LOAD);
         } else if (elapsed() > 300000) { xlog("menu never became ready"); result("error menu-timeout"); enter(S_QUIT); }
         break;
     }
+    case S_OFFLINE:                                  /* close the "Connecting to Steam" popup */
+        if (close_connection_popup()) { enter(S_OFFLINE_SETTLE); break; }
+        if (elapsed() > 15000) {
+            xlog("connection popup: main.connectingAtStart assignment not found (%ld menu trees)", g_nroots);
+            for (int k = 0; k < g_nroots; k++) {
+                unsigned char *r = (unsigned char *)g_roots[k].root;
+                xlog("  tree %p vt %08X id %#x children %d", r, (unsigned)(*(uintptr_t *)r - g_base + IMAGE_BASE),
+                     *(unsigned *)(r + 0x18), (int)((*(char **)(r + 0x24) - *(char **)(r + 0x20)) / 12));
+            }
+            enter(S_OFFLINE_SETTLE);
+        }
+        break;
+    case S_OFFLINE_SETTLE:
+        if (elapsed() < 3000) break;                 /* the main menu fades in */
+        reload_replays_from_disk(browser());
+        enter(g_serverDir[0] ? S_IDLE : S_LOAD);
+        break;
     case S_LOAD:
         if (elapsed() < 1500) break;                     /* let the disk reload settle */
         g_hud = NULL;
@@ -765,6 +876,8 @@ static BOOL parse_cmdline(void) {
     for (int i = 1; argv && i < argc; i++)
         if (!_wcsicmp(argv[i], L"-nautshidden")) g_hidden = TRUE;
         else if (!_wcsicmp(argv[i], L"-nautsoffline")) g_offline = 1;
+        else if (!_wcsicmp(argv[i], L"-nautsnooffline")) g_offline = 0;
+        else if (!_wcsicmp(argv[i], L"-nautsdiag")) g_diag = TRUE;
     LocalFree(argv);
     return ok;
 }
@@ -816,6 +929,11 @@ static void activate(void) {
     patch_bytes(VA(A_SAVEGAME_SAVE), ret, 1);                 /* so parallel instances can't corrupt it */
     static const unsigned char ret4[] = {0xC2, 0x04, 0x00};   /* never show the "recording finished" popup: */
     patch_bytes(VA(A_ENCODING_DONE_POPUP), ret4, 3);          /* it would be recorded into the next clip    */
+    {   static const unsigned char entryPrologue[] = {0x55, 0x8b, 0xec, 0x56, 0x8b, 0x75, 0x08};
+        if (!memcmp((void *)VA(A_ENTRY_EXECUTE), entryPrologue, 7))
+            g_entryTramp = hookN(VA(A_ENTRY_EXECUTE), 7, (void *)entry_detour);
+        else xlog("unexpected code at the menu entry execute - offline mode unavailable");
+    }
     g_hudTramp = hook5(VA(A_HUD_BUILD), (void *)hud_detour);
     g_frameTramp = hook5(VA(A_FRAME_UPDATE), (void *)frame_detour);
     if (!g_serverDir[0]) apply_encoder_flags();

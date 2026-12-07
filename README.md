@@ -22,8 +22,9 @@ python -m nautsexport export clips.json --workers 2 --no-topbar --no-music
   an export server keeps instances running so there is no start-up per batch.
 * **Slow motion / fast forward** – record at 0.125×–8× playback speed.
 
-> ⚠️ Works with the current Steam build of Awesomenauts (**build 423, "Version 5.0.1a"**) and replays it
-> can play. It is an unofficial modification for personal use; it never touches online play.
+> ⚠️ Works with the current Steam build of Awesomenauts (**build 423, "Version 5.0.1a"**), and exports
+> replays of versions 412 (4.7.2) and 414–423 — see [docs/OLD_REPLAYS.md](docs/OLD_REPLAYS.md). Steam must be
+> running. It is an unofficial modification for personal use; it never touches online play.
 
 ## Documentation
 
@@ -35,6 +36,7 @@ python -m nautsexport export clips.json --workers 2 --no-topbar --no-music
 | [docs/FFMPEG.md](docs/FFMPEG.md) | how the game uses ffmpeg, replacing it, x264 / NVENC / custom encoder flags |
 | [docs/MODIFYING.md](docs/MODIFYING.md) | code tour, game addresses, adding features, porting to another game build |
 | [docs/REVERSE_ENGINEERING.md](docs/REVERSE_ENGINEERING.md) | how the replay viewer and encoder were reverse engineered |
+| [docs/OLD_REPLAYS.md](docs/OLD_REPLAYS.md) | how 4.7.2 (version 412) replays are made to play on the current game |
 | [docs/FEATURE_IDEAS.md](docs/FEATURE_IDEAS.md) | ideas for what to add next |
 
 ## Quick start

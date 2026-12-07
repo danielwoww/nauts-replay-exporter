@@ -98,6 +98,7 @@ def cmd_status(args):
     game = G.game_dir(args.game_dir)
     print(f"game folder:  {game}")
     print(f"exporter:     {'installed' if G.exporter_installed(game) else 'not installed'}")
+    print(f"steam:        {'running' if G.steam_running() else 'NOT running - start Steam before exporting'}")
     print(f"ffmpeg:       {json.dumps(G.ffmpeg_status(game))}")
     print(f"replays:      {sum(1 for _ in iter_replays(G.replays_dir(game), G.PLAYABLE_VERSIONS))} playable "
           f"(versions 414-423)")

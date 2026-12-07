@@ -57,6 +57,7 @@ class Replay:
     version_name: str = ""
     map: str = ""
     duration: float = 0.0
+    map_mod_id: str = ""            # non-empty/non-zero: a Steam Workshop map the game must download
     datetime: datetime | None = None
     players: list[Player] = field(default_factory=list)
     _chat: list[ChatEntry] | None = None
@@ -103,7 +104,7 @@ def read_replay(folder: Path) -> Replay | None:
     h = head.group(0)
     r = Replay(folder=folder, replay_id=_attr(h, "replayID"), version=int(_attr(h, "version", "0") or 0),
                version_name=_attr(h, "versionName"), map=_attr(h, "map"),
-               duration=float(_attr(h, "duration", "0") or 0))
+               duration=float(_attr(h, "duration", "0") or 0), map_mod_id=_attr(h, "mapModId"))
     ts = _attr(h, "datetime")
     if ts.isdigit():
         r.datetime = datetime.fromtimestamp(int(ts))
@@ -132,5 +133,7 @@ def iter_replays(replays_dir: Path, version=None) -> Iterator[Replay]:
         if not d.is_dir():
             continue
         r = read_replay(d)
+        if r and r.map_mod_id not in ("", "0"):
+            continue                      # workshop map: the game would wait forever for a download
         if r and (version is None or (r.version in version if hasattr(version, "__contains__") else r.version == version)):
             yield r

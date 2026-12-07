@@ -40,6 +40,7 @@ class Clip:
     y: float | None = None
     zoom: float | None = None       # ... and visible width in world units (>= 1.96)
     speed: float | None = None      # playback speed while recording: 0.5 = slow motion, 2 = fast
+    version: int | None = None      # Replays.info version of the replay (412 replays need a reader tweak)
     snapshot: float | None = None   # also save a PNG this many seconds into the video
     meta: dict = field(default_factory=dict)
 
@@ -93,6 +94,8 @@ def job_text(clips: list[Clip], s: Settings) -> str:
             extra.append("player=" + c.player.replace(" ", "%20"))
         if c.camera:
             extra.append("camera=" + c.camera)
+        if c.version:
+            extra.append(f"version={c.version}")
         for k in ("x", "y", "zoom", "speed"):
             v = getattr(c, k)
             if v is not None:
@@ -197,6 +200,7 @@ def export(clips: list[Clip], s: Settings, log=print) -> dict:
     for c in clips:
         if c.speed is not None and c.speed not in SPEEDS:
             raise SystemExit(f"clip {c.id}: speed must be one of {SPEEDS}")
+    G.require_steam()
     G.install_exporter(game)
     out_dir = Path(s.output); out_dir.mkdir(parents=True, exist_ok=True)
     enc = G.encoder_dir(game)

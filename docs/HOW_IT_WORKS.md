@@ -15,9 +15,9 @@ There are no pictures in a replay. To make a video, the game has to load the map
 from the recorded data, exactly like the replay viewer does. That is why this tool drives the game instead
 of decoding replays itself.
 
-Only the game build that recorded a replay can play it back (`version` in `Replays.info`). Build 423 can
-also play replays of some earlier 5.0 builds (it ships old data versions in `Data\Versions`); replays of
-4.x builds cannot be played (the browser logs them as "Corrupt ReplaySummary").
+Normally only the game build that recorded a replay can play it back (`version` in `Replays.info`). Build
+423 plays the earlier 5.0 builds (414–422; it ships old data versions in `Data\Versions`), and with the
+exporter's player-id width switch also 4.7.2 / version 412 replays — see [OLD_REPLAYS.md](OLD_REPLAYS.md).
 
 ## The in-game encoder
 

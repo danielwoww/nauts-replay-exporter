@@ -51,6 +51,8 @@ All addresses are virtual addresses for image base `0x400000` (the exe is ASLR-r
 | `0x8bc4a0` / `0x8ba440` | `VideoEncoderThreadManager` / `VideoEncoder` constructors | ffmpeg command lines are built here |
 | `0x815d90` | codec → command-line flags | reads `customCommand.txt` for codec 6 |
 | `0x815df7` | `push 0xf30330` (x264-high flags) | operand rewritten by the `encoder` directive |
+| `0x7d98f0` | `mov dword [esi+0x38], 0x40` (player-id width in replay chunks) | immediate patched to 0x1e for version-412 replays |
+| `0x1087980` | global `ReplayFormatSettings*` | +0x00 format version, +0x38 player-id width, +0x9b4 initialised |
 | `0x8099a0` | `ReplayTimeControlDock::setPlaybackSpeed` | ecx = time dock (applier[3]), speed in xmm1; accepts 2^n for log2(8·speed) in 0..6 |
 | `0x8baec0` | `VideoEncoder::isX264EncoderAvailable` | runs `ffmpeg-gpl\ffmpeg -version` |
 

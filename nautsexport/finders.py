@@ -49,7 +49,7 @@ def multikill_clips(replays: Iterable[Replay], player: str | None = None, charac
             end = min(r.duration, mk.end + post)
             clips.append(Clip(
                 id=f"{len(clips) + 1:04d}", replay=r.name, replay_id=r.replay_id, start=start,
-                duration=round(end - int(start) + 0.49), player=name, camera=camera,
+                duration=round(end - int(start) + 0.49), player=name, camera=camera, version=r.version,
                 name=f"{_stamp(r)}_{mk.label}Kill_{_mmss(mk.start)}",
                 meta={"kills": [k.time for k in mk.kills], "victims": [k.victim for k in mk.kills],
                       "label": mk.label, "map": r.map}))
@@ -69,7 +69,7 @@ def kill_clips(replays: Iterable[Replay], player: str | None = None, character: 
             what = f"DeathBy_{k.killer}" if deaths else f"Kill_{k.victim}"
             clips.append(Clip(
                 id=f"{len(clips) + 1:04d}", replay=r.name, replay_id=r.replay_id, start=start,
-                duration=round(pre + post), player=name, camera=camera,
+                duration=round(pre + post), player=name, camera=camera, version=r.version,
                 name=f"{_stamp(r)}_{_mmss(k.time)}_{_safe(what)}",
                 meta={"time": k.time, "killer": k.killer, "victim": k.victim, "map": r.map}))
     return clips
@@ -82,6 +82,7 @@ def overview_stills(clips: list[Clip], at: str = "first-kill", length: float = 2
         t = c.meta.get("kills", [c.meta.get("time", c.start + c.duration / 2)])[0] if at == "first-kill" else c.start
         start = max(0.0, t - length / 2)
         out.append(Clip(id=c.id + "o", replay=c.replay, replay_id=c.replay_id, start=start, duration=length,
+                        version=c.version,
                         camera="overview", name=(c.name or c.id) + "_overview", snapshot=t - int(start),
                         meta=dict(c.meta)))
     return out
@@ -89,7 +90,7 @@ def overview_stills(clips: list[Clip], at: str = "first-kill", length: float = 2
 
 def match_clip(replay: Replay, player: str | None = None, camera: str = "follow") -> Clip:
     """The whole match as one video."""
-    return Clip(id=replay.name, replay=replay.name, replay_id=replay.replay_id, start=0,
+    return Clip(id=replay.name, replay=replay.name, replay_id=replay.replay_id, start=0, version=replay.version,
                 duration=round(replay.duration), player=player or "", camera=camera,
                 name=f"{_stamp(replay)}_full_{camera}")
 

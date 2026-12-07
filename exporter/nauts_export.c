@@ -29,7 +29,8 @@
  *     probe 1                    log camera values for 30 s after a replay loads (for development)
  *   Clips:
  *     clip <id> <replayFolder> <replayID> <startSeconds> <durationSeconds> [key=value ...]
- *       keys: player= camera= x= y= zoom= speed= fps= resolution= codec= flags=10110101
+ *       keys: player= camera= x= y= zoom= speed= fps= resolution= codec= flags=10110101 version=412
+ *       version: the replay's Replays.info version; <= 412 switches the chunk reader to 30-bit player ids
  *       speed: playback speed while exporting, e.g. 0.5 = slow motion (0.25 .. 4)
  *       (player names with spaces: use %20)
  */
@@ -76,6 +77,8 @@ enum {
     A_X264_HIGH_FLAGS_PUSH= 0x815df7, /* "push <x264 high flags string>" in codec->flags (FUN_00815d90) */
     A_X264_HIGH_FLAGS     = 0xf30330, /* "-vcodec libx264 -preset veryfast -y -crf 15 -pix_fmt yuv420p" */
     A_SET_PLAYBACK_SPEED  = 0x8099a0, /* ReplayTimeControlDock::setPlaybackSpeed (ecx = dock, xmm1 = speed) */
+    A_ID_WIDTH_MOV        = 0x7d98f0, /* mov dword [esi+0x38], 0x40 - player-id bit width in replay chunks */
+    A_REPLAY_FORMAT       = 0x1087980,/* global: ReplayFormatSettings* (+0x38 = player-id width), lazily created */
 };
 struct Expect { uintptr_t va; unsigned char bytes[8]; int n; };
 static const struct Expect EXPECT[] = {      /* refuse to touch anything that isn't build 423 */
@@ -122,7 +125,7 @@ typedef struct {
     char id[32], folder[64], replayId[32];
     double start, dur;
     wchar_t player[64];
-    int camera, codec;
+    int camera, codec, version;
     float x, y, zoom, speed;
     char fps[16], res[16];
     unsigned char flags[8];
@@ -182,6 +185,7 @@ static void apply_setting(Clip *c, const char *key, const char *v) {
     else if (!strcmp(key, "resolution")) snprintf(c->res, sizeof c->res, "%s", v);
     else if (!strcmp(key, "codec")) c->codec = atoi(v);
     else if (!strcmp(key, "speed")) c->speed = (float)atof(v);
+    else if (!strcmp(key, "version")) c->version = atoi(v);
     else if (!strcmp(key, "flags")) set_flags(c, v);
 }
 
@@ -378,6 +382,19 @@ static void match_id_from_replay_id(const char *replayId, char *out) {
     out[k] = A[0]; out[k + 1] = 0;
 }
 
+/* Replays recorded by build 412 (4.7.2) store player ids in 30 bits; build 423 reads 64. Everything else in
+   the chunk format is identical and the game still ships the 412 data files (Data\Versions\*_412.dat), so
+   setting the width before loading the replay is all it takes. The setting is global and only re-applied
+   when the format version changes, so set it for every replay. */
+static void set_player_id_width(int replayVersion) {
+    unsigned char width = (replayVersion && replayVersion <= 412) ? 30 : 64;
+    uintptr_t imm = VA(A_ID_WIDTH_MOV) + 3;
+    if (*(unsigned char *)imm != width) patch_bytes(imm, &width, 1);
+    char *settings = *(char **)VA(A_REPLAY_FORMAT);
+    if (settings) *(int *)(settings + 0x38) = width;
+    xlog("player-id width %d (replay version %d)", width, replayVersion);
+}
+
 static BOOL search_and_watch(const char *replayId) {
     void *b = browser();
     if (!b) return FALSE;
@@ -550,6 +567,7 @@ static void on_frame(void) {
     case S_LOAD:
         if (elapsed() < 1500) break;                     /* let the disk reload settle */
         g_hud = NULL;
+        set_player_id_width(g_clips[g_cur].version);
         if (!search_and_watch(g_clips[g_cur].replayId)) { fail_clip("no replay browser"); break; }
         strcpy(g_loadedFolder, g_clips[g_cur].folder);
         g_retried = 0;
@@ -700,6 +718,12 @@ static void activate(void) {
     snprintf(g_encDir, MAX_PATH, "%s\\Data\\ReplayEncoder", exe);
     xlog("nauts_export: %s %s, exe base %p", g_serverDir[0] ? "server" : "job", g_serverDir[0] ? g_serverDir : g_jobPath, (void *)g_base);
     if (!check_build()) { result("error wrong-game-build"); return; }
+    {   static const unsigned char mov[] = {0xC7, 0x46, 0x38};
+        unsigned char w = *(unsigned char *)(VA(A_ID_WIDTH_MOV) + 3);
+        if (memcmp((void *)VA(A_ID_WIDTH_MOV), mov, 3) || (w != 0x40 && w != 0x1E)) {
+            xlog("unexpected code at the player-id width mov - not build 423"); result("error wrong-game-build"); return;
+        }
+    }
     if (*(unsigned char *)VA(A_X264_HIGH_FLAGS_PUSH) != 0x68 || *(uintptr_t *)(VA(A_X264_HIGH_FLAGS_PUSH) + 1) != VA(A_X264_HIGH_FLAGS)) {
         xlog("unexpected code at the x264 flags push - not build 423"); result("error wrong-game-build"); return;
     }

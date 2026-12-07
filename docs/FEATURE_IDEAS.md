@@ -38,8 +38,12 @@ export servers (`server start`), condition-based waits and per-clip timing in `r
     loop while waiting.
 
 ## Wider support
-16. **Build 412 (4.7.2) support** – port the address table so the 1,300+ older replays can be exported from
-    the Awesomenauts2 install (see MODIFYING.md → porting).
+16. ~~Build 412 (4.7.2) replays~~ – done: the current game plays them with a player-id width switch
+    (docs/OLD_REPLAYS.md), no old install needed.
+21. **Automatic "Play offline"** – when Steam/back-end is unreachable the game shows a connection dialog that
+    gets recorded; trigger the menu action `Switch_To_Offline` (0x0e) from the DLL instead of requiring Steam.
+22. **Vsync off in export mode** – measured ~13 % faster rendering with vsync off; set the D3D present
+    interval to immediate from the DLL (don't touch Config.txt).
 17. **Other languages** – the kill-feed parser assumes English game text; add patterns per localisation.
 18. **GUI / web front end** – browse replays, preview kill moments on a timeline, tick what to export.
 19. **Batch from the replay browser's online IDs** – export someone else's shared match ID when online

@@ -8,7 +8,9 @@ from pathlib import Path
 
 DEFAULT_GAME_DIR = Path(r"C:\Program Files (x86)\Steam\steamapps\common\Awesomenauts")
 SUPPORTED_BUILD = 423                     # "Version 5.0.1a": the build the exporter DLL patches
-PLAYABLE_VERSIONS = range(414, 424)        # replay versions build 423 can play (5.0 betas .. 5.0.1a; 422/423 tested)
+# replay versions build 423 can play with the exporter: 4.7.2 (412, with the 30-bit player-id switch) and
+# the 5.0 betas .. 5.0.1a (414-423). Older replays (e.g. 317) are not supported.
+PLAYABLE_VERSIONS = frozenset({412, *range(414, 424)})
 REPO = Path(__file__).resolve().parent.parent
 DLL_SOURCE = REPO / "exporter" / "xinput1_3.dll"
 
@@ -26,6 +28,19 @@ def replays_dir(game: Path) -> Path:
 
 def encoder_dir(game: Path) -> Path:
     return game / "Data" / "ReplayEncoder"
+
+
+def steam_running() -> bool:
+    out = subprocess.run(["tasklist", "/fi", "imagename eq steam.exe", "/nh"], capture_output=True, text=True).stdout
+    return "steam.exe" in out.lower()
+
+
+def require_steam() -> None:
+    """Without Steam the game shows an "Establishing connection... Connecting to Steam" dialog that ends up
+    in every exported video."""
+    if not steam_running():
+        raise SystemExit("Steam is not running - start Steam first (without it the game's 'Connecting to Steam' "
+                         "dialog is recorded into every clip)")
 
 
 def is_running() -> bool:

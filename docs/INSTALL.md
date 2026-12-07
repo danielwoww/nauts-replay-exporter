@@ -2,7 +2,8 @@
 
 ## Requirements
 
-* Windows, Awesomenauts from Steam (build 423 — the current "Version 5.0.1a"), Steam running.
+* Windows, Awesomenauts from Steam (build 423 — the current "Version 5.0.1a"), **Steam running** (without it
+  the game shows a "Connecting to Steam" dialog that is recorded into every clip; `export` refuses to start).
 * Python 3.10 or newer (only the standard library is needed).
 * To build the DLL yourself: Visual Studio 2022 (Community is fine) with **Desktop development with C++**
   (the x86 toolchain is included). Or use a prebuilt `xinput1_3.dll` from the GitHub releases.

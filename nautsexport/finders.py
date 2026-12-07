@@ -46,7 +46,9 @@ def multikill_clips(replays: Iterable[Replay], player: str | None = None, charac
             continue
         for mk in E.multikills(r, name, window, min_kills):
             start = max(0.0, mk.start - pre)
-            end = min(r.duration, mk.end + post)
+            end = mk.end + post
+            if r.duration > mk.end:     # some Replays.info durations are shorter than the recording
+                end = min(r.duration, end)
             clips.append(Clip(
                 id=f"{len(clips) + 1:04d}", replay=r.name, replay_id=r.replay_id, start=start,
                 duration=round(end - int(start) + 0.49), player=name, camera=camera, version=r.version,

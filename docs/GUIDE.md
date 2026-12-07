@@ -101,7 +101,8 @@ replays, not from the kill feed, so a replay has to be "read" once before it can
 1. Choose which replays: **all filtered replays**, or select one or a few matches in tab 1 and choose
    **replays selected in tab 1**.
 2. Tick the kinds you want and click **Find close calls**.
-3. Replays that were never read are read now. The game starts in the background, takes about 30 seconds
+3. Replays that were never read are read now. The game starts in a small window in the corner of your
+   screen, behind your other windows (leave it open; it closes by itself), takes about 30 seconds
    per replay and needs no Steam. Every replay is read only once; after that, searching is instant. Start
    with a few replays: reading hundreds takes hours.
 

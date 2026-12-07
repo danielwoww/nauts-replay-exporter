@@ -79,7 +79,9 @@ how many are ticked, per kind.
 * **Find close calls** works on the same replays as the moment search (*all filtered replays* or *replays
   selected in tab 1*) and the same *Track player*. It writes the replay names to
   `%LOCALAPPDATA%\nautsexport\closecall\_scope.txt`, reads replays that have no record yet
-  (`closecall.py extract --replay-file`: starts the game in the background, ~30 s per replay, Steam not needed,
+  (`closecall.py extract --replay-file`: starts the game in a small 480x270 window in the screen corner, behind
+  other windows (`-nautscorner`; a hidden or off-screen window made the game ~7x slower), ~30 s per replay, Steam
+  not needed,
   asks first when more than 10 are new; needs `frida`), analyses them (`closecall.py analyze --replay-file -o
   moments.json`, seconds) and lists the kills of those replays. Only game versions 414-423 can be read.
 * Kinds: single, just_enough, low_hp_player, skillshot_kill, ability_kill (hover them for an explanation).

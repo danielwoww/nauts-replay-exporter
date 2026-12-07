@@ -25,8 +25,12 @@ CHUNK_RE = re.compile(r"^(\d+)_([\d.]+)_([\d.]+)(_w)?\.b$")
 
 
 # ------------------------------------------------------------------ extraction (game instance)
+GAME_ARGS: list[str] = []      # window switches for the game instances (set by cmd_extract)
+
+
 class Instance:
-    """One game instance started with a dummy exporter job; its game thread is held by extract_cc.js."""
+    """One game instance started with a dummy exporter job; its game thread is held by extract_cc.js.
+    By default it runs in a small window in the screen corner behind other windows (--window / --show)."""
     def __init__(self):
         import frida
         gdir = G.game_dir(None)
@@ -38,7 +42,7 @@ class Instance:
                          start=30, duration=1, camera="auto")     # just to start a game instance
         job = d / "job.txt"
         jobs.write_job(job, [clip], jobs.Settings(quality="mpeg-low", resolution="640x360"))
-        self.proc = jobs.start_game(gdir, "-nautsjob", str(job))
+        self.proc = jobs.start_game(gdir, "-nautsjob", str(job), *GAME_ARGS)
         sess = None
         for _ in range(100):
             try:
@@ -121,6 +125,9 @@ def select(args):
 
 def cmd_extract(args):
     DATA.mkdir(parents=True, exist_ok=True)
+    # a small window in the screen corner, behind other windows: out of the way, and unlike a hidden or
+    # off-screen window (measured: ~7x slower) the game keeps full speed
+    GAME_ARGS[:] = jobs.window_args(args.window or "") + ([] if args.show else ["-nautscorner"])
     def bad(path):
         try: return any(b["err"] for b in json.loads(path.read_text(encoding="utf-8"))["blocks"])
         except Exception: return True
@@ -343,6 +350,9 @@ def main(argv=None):
     e = sub.add_parser("extract"); e.add_argument("--player", default=""); e.add_argument("--class", dest="cls", default="Vampire")
     e.add_argument("--limit", type=int); e.add_argument("--replay", nargs="*"); e.add_argument("--force", action="store_true")
     e.add_argument("--replay-file", help="text file with one replay folder name per line")
+    e.add_argument("--window", default="480x270", help="game window size while reading (default 480x270; "
+                   "empty = the game's own full-screen setting)")
+    e.add_argument("--show", action="store_true", help="normal game window (default: small, in the screen corner, behind other windows)")
     e.add_argument("--per-instance", type=int, default=12)
     a = sub.add_parser("analyze"); a.add_argument("--player", default=""); a.add_argument("-o", default="moments.json")
     a.add_argument("--replay", nargs="*"); a.add_argument("--replay-file", help="only these replays (one name per line)")

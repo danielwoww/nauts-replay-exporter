@@ -9,7 +9,8 @@
  *     extra switches: -nautswindow 1280x720 (windowed, Config.txt untouched), -nautshidden (hide the window),
  *                     -nautsnooffline (= "offline 0", also for -nautsserver), -nautsdiag (log menu actions),
  *                     -nautsmute (mute the game's sound output; videos keep their sound),
- *                     -nautsofflinewait <s> (= "offline_wait"), -nautsnoservers (testing: Steam "can't reach" its servers)
+ *                     -nautscorner (window to the bottom-right corner, behind other windows - full speed,
+ *                     unlike -nautshidden while reading replays), -nautsofflinewait <s> (= "offline_wait"), -nautsnoservers (testing: Steam "can't reach" its servers)
  *     Awesomenauts.exe -nautsserver "C:\path\queue"       stay running; process every <queue>\*.job
  *                                                          (oldest name first), then wait for more; a file
  *                                                          named "quit" in the queue stops the game
@@ -38,6 +39,8 @@
  *     frame_min 2.4 / frame_max 3.2 / frame_margin 1.1   camera=frame: narrowest / widest automatic width
  *                                (world units; the follow view is 1.96; frame_max 0 = up to the whole map) / room
  *     frame_size 3               camera=frame with a fixed width: only the centre is measured (0 = fit, default)
+ *     realtime 1                 hold the game to real time while recording (one video frame per 1/fps s);
+ *                                experimental fix for choppy sound, off by default (renders as fast as possible)
  *     clean_start 1              with gameplay messages on: if the replay already played past a clip's start
  *                                (frame measurements, an earlier clip), reload it first - after a jump back,
  *                                messages of the later moments would stay on screen (0 = off)
@@ -60,6 +63,8 @@
 #include <audiopolicy.h>
 #include <shellapi.h>
 #include <math.h>
+#include <mmsystem.h>
+#pragma comment(lib, "winmm.lib")
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -164,6 +169,7 @@ typedef struct {
 static float g_frameMin = 2.4f, g_frameMargin = 1.1f;   /* frame_min / frame_margin directives */
 static float g_frameSize;                                 /* frame_size: fixed width for camera=frame (0 = fit) */
 static float g_frameMax = 3.2f;                           /* frame_max: widest automatic frame (0 = no limit) */
+static int   g_realtime = 0;                              /* realtime 1: pace frames while recording */
 static int   g_cleanStart = 1;                            /* clean_start: reload rather than seek back (messages) */
 static float g_furthest;                                  /* furthest replay time played since the replay loaded */
 static Clip  *g_clips;
@@ -252,13 +258,14 @@ static void apply_setting(Clip *c, const char *key, const char *v) {
     else if (!strcmp(key, "frame_size")) g_frameSize = (float)atof(v);
     else if (!strcmp(key, "frame_max")) g_frameMax = (float)atof(v);
     else if (!strcmp(key, "clean_start")) g_cleanStart = atoi(v);
+    else if (!strcmp(key, "realtime")) g_realtime = atoi(v);
 }
 
 static BOOL load_job(void) {
     FILE *f = fopen(g_jobPath, "r");
     if (!f) return FALSE;
     if (!g_clips) g_clips = (Clip *)calloc(8192, sizeof(Clip));
-    g_nclips = g_cur = 0; g_probe = 0; g_encoderFlags[0] = 0; g_frameMin = 2.4f; g_frameMargin = 1.1f; g_frameMax = 3.2f; g_frameSize = 0; g_cleanStart = 1;
+    g_nclips = g_cur = 0; g_probe = 0; g_encoderFlags[0] = 0; g_frameMin = 2.4f; g_frameMargin = 1.1f; g_frameMax = 3.2f; g_frameSize = 0; g_cleanStart = 1; g_realtime = 0;
     memset(&g_def, 0, sizeof g_def);
     g_def.camera = CAM_FOLLOW; g_def.codec = 1; g_def.zoom = 1.96f; g_def.speed = 1.0f;
     strcpy(g_def.fps, "60 fps"); strcpy(g_def.res, "1920x1080");
@@ -376,24 +383,36 @@ static HANDLE WINAPI fake_OpenMutexW(DWORD access, BOOL inherit, LPCWSTR name) {
 #define SDL_FULLSCREEN_FLAG 0x80000000u
 #define SDL_NOFRAME_FLAG    0x00000020u
 static void *(__cdecl *g_realSetVideoMode)(int, int, int, unsigned);
+static void hide_game_window(void);
 static void *__cdecl fake_SetVideoMode(int w, int h, int bpp, unsigned flags) {
     if (g_winW > 0 && g_winH > 0) {
         xlog("SDL_SetVideoMode %dx%d flags %08X -> windowed %dx%d", w, h, flags, g_winW, g_winH);
         w = g_winW; h = g_winH;
         flags &= ~(SDL_FULLSCREEN_FLAG | SDL_NOFRAME_FLAG);
     }
-    return g_realSetVideoMode(w, h, bpp, flags);
+    void *surface = g_realSetVideoMode(w, h, bpp, flags);
+    hide_game_window();                                   /* hidden right away, not at the first frame */
+    return surface;
 }
+static BOOL g_offscreen;                     /* -nautscorner: small window in the screen corner, behind other windows */
 static void hide_game_window(void) {
     static BOOL done;
-    if (done || !g_hidden) return;
+    if (done || !(g_hidden || g_offscreen)) return;
     DWORD pid = GetCurrentProcessId();
     for (HWND h = FindWindowW(NULL, NULL); h; h = GetWindow(h, GW_HWNDNEXT)) {
         DWORD wp; GetWindowThreadProcessId(h, &wp);
         if (wp == pid && IsWindowVisible(h) && !GetWindow(h, GW_OWNER)) {
-            ShowWindow(h, SW_HIDE);                      /* off the screen and the taskbar */
+            if (g_offscreen) {   /* stays on screen: a hidden or off-screen window makes the game ~7x slower */
+                RECT wr, work; GetWindowRect(h, &wr);
+                SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+                SetWindowPos(h, HWND_BOTTOM, work.right - (wr.right - wr.left), work.bottom - (wr.bottom - wr.top), 0, 0,
+                             SWP_NOSIZE | SWP_NOACTIVATE);
+                xlog("game window moved to the corner, behind other windows");
+            } else {
+                ShowWindow(h, SW_HIDE);                  /* off the screen and the taskbar */
+                xlog("game window hidden");
+            }
             done = TRUE;
-            xlog("game window hidden");
         }
     }
 }
@@ -815,7 +834,7 @@ static BOOL temp_files_exist(const char *folder) {
 /* ---------------------------------------------------------------- job state machine (game thread) */
 enum { S_WAIT_MENU, S_OFFLINE_WAIT, S_OFFLINE, S_LOAD, S_WAIT_HUD, S_SETTLE, S_FOLLOW, S_FRAME, S_EXPORT, S_WAIT_ENC, S_NEXT, S_DONE, S_QUIT, S_IDLE, S_OFFLINE_SETTLE };
 static int   g_state = S_WAIT_MENU;
-static DWORD g_t0, g_frames, g_lastBeat, g_menuSeen;
+static DWORD g_t0, g_frames, g_lastBeat, g_menuSeen, g_encFrames0;
 static int   g_retried;
 static char  g_loadedFolder[64];
 static FILETIME g_prevTime;
@@ -974,9 +993,44 @@ static BOOL take_next_job(void) {
 
 static void server_log_path(void) { snprintf(g_logPath, MAX_PATH, "%s\\server.log", g_serverDir); }
 
+/* While recording, hold the game to real time: the encoder gives every video frame exactly 1/fps of game time,
+   but the sound it records comes from the game's mixer, which runs on the real clock. When the game renders
+   faster (windowed/hidden, no vsync) or slower than real time, pieces of sound get skipped or repeated -
+   choppy audio. Experimental: "realtime 1" turns it on (not proven to help yet). */
+static void pace_frame(int fps) {
+    static LARGE_INTEGER freq, next;
+    static int lastFps;
+    LARGE_INTEGER now;
+    if (!freq.QuadPart) { QueryPerformanceFrequency(&freq); timeBeginPeriod(1); }
+    QueryPerformanceCounter(&now);
+    LONGLONG step = freq.QuadPart / (fps > 0 ? fps : 60);
+    if (fps != lastFps || now.QuadPart - next.QuadPart > freq.QuadPart / 4) next.QuadPart = now.QuadPart;  /* (re)start */
+    lastFps = fps;
+    next.QuadPart += step;
+    for (;;) {
+        QueryPerformanceCounter(&now);
+        LONGLONG left = next.QuadPart - now.QuadPart;
+        if (left <= 0) break;
+        if (left > freq.QuadPart / 500) Sleep(1);               /* > 2 ms left: sleep, then spin the rest */
+    }
+}
+
+/* Video frames reach the encoder's ffmpeg as raw BGRA through WriteFile (several MB each); pacing those writes
+   paces the recording (the encoder renders several frames per game-loop pass, so the frame hook can't). */
+static BOOL (WINAPI *g_realWriteFile)(HANDLE, LPCVOID, DWORD, LPDWORD, LPOVERLAPPED);
+static volatile LONG g_videoWrites;
+static BOOL WINAPI paced_WriteFile(HANDLE h, LPCVOID buf, DWORD n, LPDWORD written, LPOVERLAPPED ov) {
+    if (n >= 640 * 360 * 4 && g_state == S_WAIT_ENC && g_clips) {
+        InterlockedIncrement(&g_videoWrites);
+        if (g_realtime) pace_frame(atoi(g_clips[g_cur].fps));
+    }
+    return g_realWriteFile(h, buf, n, written, ov);
+}
+
 static void on_frame(void) {
     g_frames++;
     hide_game_window();
+
     if (GetTickCount() - g_lastBeat > (g_state <= S_WAIT_HUD ? 3000u : 30000u)) {
         g_lastBeat = GetTickCount();
         unsigned char *net = (unsigned char *)rd(rd(rd(*(void **)VA(A_NETWORK_MANAGER), 8), 0x24), 0x84);
@@ -1098,6 +1152,7 @@ static void on_frame(void) {
         char prev[MAX_PATH];
         newest_output(g_loadedFolder, prev, &g_prevTime);
         start_export(&g_clips[g_cur]);
+        g_encFrames0 = g_frames; g_videoWrites = 0;
         enter(S_WAIT_ENC);
         break;
     }
@@ -1107,7 +1162,8 @@ static void on_frame(void) {
         char out[MAX_PATH]; FILETIME t;
         newest_output(g_loadedFolder, out, &t);
         if (out[0] && CompareFileTime(&t, &g_prevTime) > 0 && !temp_files_exist(g_loadedFolder) && elapsed() > 4000) {
-            xlog("clip %s done -> %s (%lu ms)", g_clips[g_cur].id, out, elapsed());
+            xlog("clip %s done -> %s (%lu ms, %lu game-loop frames, %ld video frames)", g_clips[g_cur].id, out, elapsed(),
+                 g_frames - g_encFrames0, g_videoWrites);
             if (g_clips[g_cur].start + g_clips[g_cur].dur > g_furthest) g_furthest = (float)(g_clips[g_cur].start + g_clips[g_cur].dur);
             result("done %s %s", g_clips[g_cur].id, out);
             g_cur++;
@@ -1181,6 +1237,7 @@ static BOOL parse_cmdline(void) {
         }
     for (int i = 1; argv && i < argc; i++)
         if (!_wcsicmp(argv[i], L"-nautshidden")) g_hidden = TRUE;
+        else if (!_wcsicmp(argv[i], L"-nautscorner")) g_offscreen = TRUE;
         else if (!_wcsicmp(argv[i], L"-nautsoffline")) g_offline = 1;
         else if (!_wcsicmp(argv[i], L"-nautsnooffline")) g_offline = 0;
         else if (!_wcsicmp(argv[i], L"-nautsdiag")) g_diag = TRUE;
@@ -1233,6 +1290,8 @@ static void activate(void) {
     if (g_winW > 0 && g_winH > 0)
         g_realSetVideoMode = (void *(__cdecl *)(int, int, int, unsigned))patch_iat("SDL.dll", "SDL_SetVideoMode", (void *)fake_SetVideoMode);
     patch_iat("KERNEL32.dll", "OpenMutexW", (void *)fake_OpenMutexW);
+    g_realWriteFile = (BOOL (WINAPI *)(HANDLE, LPCVOID, DWORD, LPDWORD, LPOVERLAPPED))patch_iat("KERNEL32.dll", "WriteFile", (void *)paced_WriteFile);
+    if (!g_realWriteFile) g_realWriteFile = WriteFile;
     if (g_noNet) {
         static const unsigned char cb[] = {0xC6, 0x41, 0x2C, 0x01}, zero[] = {0};
         if (!memcmp((void *)VA(A_SERVERS_CONNECTED_CB), cb, 4)) {

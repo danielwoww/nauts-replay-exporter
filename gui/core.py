@@ -583,7 +583,8 @@ class GuiSettings:
     def new_options(self) -> dict:
         """window / hidden / extra, only if this version of jobs.Settings has them."""
         opts = {"window": self.window.strip(), "hidden": bool(self.hidden), "mute": bool(self.mute),
-                "extra": [ln.strip() for ln in self.extra if ln.strip() and not ln.strip().startswith("#")]}
+                "extra": [ln.strip() for ln in self.extra if ln.strip() and not ln.strip().startswith("#")]
+                + ([f"frame_size {self.zoom:g}"] if self.camera == "frame" and self.zoom else [])}
         return {k: v for k, v in opts.items() if k in J.Settings.__dataclass_fields__}
 
     def apply_to_clips(self, clips: list[J.Clip]) -> list[J.Clip]:

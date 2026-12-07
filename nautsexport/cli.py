@@ -79,8 +79,9 @@ def cmd_export(args):
                    output=out, workers=args.workers, server=args.server, game=args.game_dir,
                    window=args.window or "", hidden=args.hidden, mute=args.mute_game,
                    offline_wait=args.offline_wait,
-                   extra=[f"{k} {v:g}" for k, v in (("frame_min", args.frame_min), ("frame_margin", args.frame_margin))
-                          if v is not None])
+                   extra=[f"{k} {v:g}" for k, v in (("frame_min", args.frame_min), ("frame_margin", args.frame_margin),
+                                                    ("frame_size", args.frame_size), ("frame_max", args.frame_max))
+                          if v is not None] + (["clean_start 0"] if args.no_clean_start else []))
     if not clips:
         print("nothing to export"); return
     if G.is_running() and not args.server:
@@ -181,7 +182,13 @@ def main(argv=None):
                    "around the player and the victims (or killer) of each moment, measured in the replay")
     g.add_argument("--frame-min", type=float, help="camera=frame: smallest visible width (default 2.4; the "
                    "follow view is 1.96)")
-    g.add_argument("--frame-margin", type=float, help="camera=frame: room around the players (default 1.25)")
+    g.add_argument("--frame-margin", type=float, help="camera=frame: room around the players (default 1.1)")
+    g.add_argument("--frame-max", type=float, help="camera=frame: widest automatic width (default 3.2; 0 = up to "
+                   "the whole map)")
+    g.add_argument("--frame-size", type=float, help="camera=frame: always use this width (world units); only the "
+                   "kill location is measured")
+    g.add_argument("--no-clean-start", action="store_true", help="don't reload a replay that already played "
+                   "past a clip's start (with gameplay messages on, later kill messages would be recorded)")
     g.add_argument("--x", type=float, help="camera=position: view centre x (world units)")
     g.add_argument("--y", type=float, help="camera=position: view centre y")
     g.add_argument("--zoom", type=float, help="camera=position: visible width in world units")

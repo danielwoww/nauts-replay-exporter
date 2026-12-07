@@ -35,7 +35,12 @@
  *     offline_wait 20            Steam running but the game not connected at "menu ready": wait this many
  *                                seconds for its servers, then close the popup anyway (default 20)
  *     mute 1                     mute the game window's sound while exporting (the recorded audio is kept)
- *     frame_min 2.4 / frame_margin 1.25   camera=frame: smallest width (world units) / room around the players
+ *     frame_min 2.4 / frame_max 3.2 / frame_margin 1.1   camera=frame: narrowest / widest automatic width
+ *                                (world units; the follow view is 1.96; frame_max 0 = up to the whole map) / room
+ *     frame_size 3               camera=frame with a fixed width: only the centre is measured (0 = fit, default)
+ *     clean_start 1              with gameplay messages on: if the replay already played past a clip's start
+ *                                (frame measurements, an earlier clip), reload it first - after a jump back,
+ *                                messages of the later moments would stay on screen (0 = off)
  *     probe 1                    log camera values for 30 s after a replay loads (for development)
  *   Clips:
  *     clip <id> <replayFolder> <replayID> <startSeconds> <durationSeconds> [key=value ...]
@@ -54,6 +59,7 @@
 #include <mmdeviceapi.h>
 #include <audiopolicy.h>
 #include <shellapi.h>
+#include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -155,7 +161,11 @@ typedef struct {
     float frameT[MAX_FRAME_POINTS];
     wchar_t frameWho[MAX_FRAME_POINTS][48];
 } Clip;
-static float g_frameMin = 2.4f, g_frameMargin = 1.25f;   /* frame_min / frame_margin directives */
+static float g_frameMin = 2.4f, g_frameMargin = 1.1f;   /* frame_min / frame_margin directives */
+static float g_frameSize;                                 /* frame_size: fixed width for camera=frame (0 = fit) */
+static float g_frameMax = 3.2f;                           /* frame_max: widest automatic frame (0 = no limit) */
+static int   g_cleanStart = 1;                            /* clean_start: reload rather than seek back (messages) */
+static float g_furthest;                                  /* furthest replay time played since the replay loaded */
 static Clip  *g_clips;
 static int    g_nclips, g_cur;
 static Clip   g_def;                         /* defaults for following clips */
@@ -239,13 +249,16 @@ static void apply_setting(Clip *c, const char *key, const char *v) {
     else if (!strcmp(key, "frame")) set_frame(c, v);
     else if (!strcmp(key, "frame_min")) g_frameMin = (float)atof(v);
     else if (!strcmp(key, "frame_margin")) g_frameMargin = (float)atof(v);
+    else if (!strcmp(key, "frame_size")) g_frameSize = (float)atof(v);
+    else if (!strcmp(key, "frame_max")) g_frameMax = (float)atof(v);
+    else if (!strcmp(key, "clean_start")) g_cleanStart = atoi(v);
 }
 
 static BOOL load_job(void) {
     FILE *f = fopen(g_jobPath, "r");
     if (!f) return FALSE;
     if (!g_clips) g_clips = (Clip *)calloc(8192, sizeof(Clip));
-    g_nclips = g_cur = 0; g_probe = 0; g_encoderFlags[0] = 0; g_frameMin = 2.4f; g_frameMargin = 1.25f;
+    g_nclips = g_cur = 0; g_probe = 0; g_encoderFlags[0] = 0; g_frameMin = 2.4f; g_frameMargin = 1.1f; g_frameMax = 3.2f; g_frameSize = 0; g_cleanStart = 1;
     memset(&g_def, 0, sizeof g_def);
     g_def.camera = CAM_FOLLOW; g_def.codec = 1; g_def.zoom = 1.96f; g_def.speed = 1.0f;
     strcpy(g_def.fps, "60 fps"); strcpy(g_def.res, "1920x1080");
@@ -819,11 +832,40 @@ static void fail_clip(const char *why) {
 
 /* camera=frame. For each (time, player) point: jump the replay to that time (paused), let the camera follow
    that player and read where it settles - the follow camera centres on the player, so camera x/y is the
-   player's position in the same coordinates the fixed camera uses (it lags a little behind jumps). Then frame
-   all points: centre of their box, width = max(frame_min, margin * (box width + 0.4), margin * (box height
-   + 0.4) * 16/9), at most the whole map. Defaults: frame_min 2.4 (the follow view is 1.96), margin 1.25. */
+   player's position in the same coordinates the fixed camera uses, give or take: it trails the player (0.35
+   sideways, 0.25 down, 0.5 up - jumps) and it stops half a view from the map edges (a reading at that limit
+   reaches to the edge). Frame all those areas (points > 1.6 units from the median left out):
+   width = margin * max(box width, box height * 16/9) kept within frame_min..frame_max (and the map);
+   frame_size fixes the width. When the area doesn't fit, centre on the average of the points instead of the
+   box. Defaults: frame_min 2.4, frame_max 3.2 (the follow view is 1.96), margin 1.1. */
 static int g_fk, g_fphase, g_fn;
-static float g_fx0, g_fx1, g_fy0, g_fy1;
+static float g_fx0, g_fx1, g_fy0, g_fy1, g_px[MAX_FRAME_POINTS], g_py[MAX_FRAME_POINTS], g_pe[MAX_FRAME_POINTS][4];  /* l r b t reach */
+static int cmp_float(const void *a, const void *b) { float d = *(const float *)a - *(const float *)b; return d < 0 ? -1 : d > 0; }
+/* box of the measured points; points more than 1.6 units from the median (a fall, a teleport) are left out
+   when most points remain */
+static void frame_box(void) {
+    float sx[MAX_FRAME_POINTS], sy[MAX_FRAME_POINTS];
+    memcpy(sx, g_px, sizeof sx); memcpy(sy, g_py, sizeof sy);
+    qsort(sx, g_fn, sizeof(float), cmp_float); qsort(sy, g_fn, sizeof(float), cmp_float);
+    float mx = sx[g_fn / 2], my = sy[g_fn / 2];
+    int keep = 0;
+    for (int i = 0; i < g_fn; i++) keep += fabsf(g_px[i] - mx) <= 1.6f && fabsf(g_py[i] - my) <= 1.6f;
+    BOOL filter = keep * 2 > g_fn;
+    int first = 1;
+    for (int i = 0; i < g_fn; i++) {
+        if (filter && !(fabsf(g_px[i] - mx) <= 1.6f && fabsf(g_py[i] - my) <= 1.6f)) {
+            xlog("frame: point %.2f %.2f is far from the others - left out", g_px[i], g_py[i]);
+            continue;
+        }
+        float x0 = g_pe[i][0], x1 = g_pe[i][1], y0 = g_pe[i][2], y1 = g_pe[i][3];
+        if (first) { g_fx0 = x0; g_fx1 = x1; g_fy0 = y0; g_fy1 = y1; first = 0; }
+        if (x0 < g_fx0) g_fx0 = x0;
+        if (x1 > g_fx1) g_fx1 = x1;
+        if (y0 < g_fy0) g_fy0 = y0;
+        if (y1 > g_fy1) g_fy1 = y1;
+    }
+
+}
 static void frame_finish(Clip *c) {
     if (!g_fn) {
         xlog("frame: no player position found - following %ls instead", c->player);
@@ -833,10 +875,22 @@ static void frame_finish(Clip *c) {
         enter(S_EXPORT);
         return;
     }
-    float aspect = 16.0f / 9.0f, pad = 0.4f, w = g_fx1 - g_fx0 + pad, h = g_fy1 - g_fy0 + pad;   /* bodies, health bars */
-    float width = g_frameMargin * (w > h * aspect ? w : h * aspect), l, r, t, b;
+    frame_box();
+    float aspect = 16.0f / 9.0f, w = g_fx1 - g_fx0, h = g_fy1 - g_fy0;
+    float fit = g_frameMargin * (w > h * aspect ? w : h * aspect), width = fit, l, r, t, b;
     if (width < g_frameMin) width = g_frameMin;
+    if (g_frameMax > 0 && width > g_frameMax) width = g_frameMax;
+    if (g_frameSize > 0) width = g_frameSize;          /* frame_size: only the centre is measured */
     c->x = (g_fx0 + g_fx1) / 2; c->y = (g_fy0 + g_fy1) / 2;
+    if (width < fit) {                                 /* doesn't fit: centre on where most of it happens */
+        float sx = 0, sy = 0; int n = 0;
+        for (int i = 0; i < g_fn; i++) {
+            float px = (g_pe[i][0] + g_pe[i][1]) / 2, py = (g_pe[i][2] + g_pe[i][3]) / 2;
+            if (px < g_fx0 || px > g_fx1 || py < g_fy0 || py > g_fy1) continue;   /* left-out outlier */
+            sx += px; sy += py; n++;
+        }
+        if (n) { c->x = sx / n; c->y = sy / n; }
+    }
     if (map_bounds(&l, &r, &t, &b)) {
         float mw = r - l, mh = t - b, full = mw > mh * aspect ? mw : mh * aspect;
         if (width > full) width = full;
@@ -866,11 +920,20 @@ static void frame_step(Clip *c) {
     if (elapsed() < 500 || (*replay_clock() < c->frameT[g_fk] && elapsed() < 4000)) return;
     float x = cam[1], y = cam[2];
     xlog("frame: t %.1f %ls at x %.2f y %.2f (clock %.2f)", c->frameT[g_fk], c->frameWho[g_fk], x, y, *replay_clock());
-    if (!g_fn) { g_fx0 = g_fx1 = x; g_fy0 = g_fy1 = y; }
-    if (x < g_fx0) g_fx0 = x;
-    if (x > g_fx1) g_fx1 = x;
-    if (y < g_fy0) g_fy0 = y;
-    if (y > g_fy1) g_fy1 = y;
+    g_px[g_fn] = x; g_py[g_fn] = y;
+    {   /* Where the player can be, given this camera reading: the follow camera trails the player (more while
+           jumping), and it stops at the map edges - a reading at that limit means the player is somewhere
+           between it and the edge. */
+        float *e = g_pe[g_fn], l, r, t, b, hw = cam[8] / 2, hh = cam[8] * 9.0f / 32.0f;
+        e[0] = x - 0.35f; e[1] = x + 0.35f; e[2] = y - 0.25f; e[3] = y + 0.5f;
+        if (map_bounds(&l, &r, &t, &b)) {
+            if (x <= l + hw + 0.02f) e[0] = l;
+            if (x >= r - hw - 0.02f) e[1] = r;
+            if (y <= b + hh + 0.02f) e[2] = b;
+            if (y >= t - hh - 0.02f) e[3] = t;
+        }
+    }
+    if (*replay_clock() > g_furthest) g_furthest = *replay_clock();
     g_fn++; g_fk++; g_fphase = 0;
 }
 
@@ -970,7 +1033,7 @@ static void on_frame(void) {
         break;
     case S_LOAD:
         if (elapsed() < 1500) break;                     /* let the disk reload settle */
-        g_hud = NULL;
+        g_hud = NULL; g_furthest = 0;
         set_player_id_width(g_clips[g_cur].version);
         if (!search_and_watch(g_clips[g_cur].replayId)) { fail_clip("no replay browser"); break; }
         strcpy(g_loadedFolder, g_clips[g_cur].folder);
@@ -1020,6 +1083,18 @@ static void on_frame(void) {
         break;
     case S_EXPORT: {
         if (elapsed() < 1000) break;                     /* camera switch takes effect */
+        {   /* Gameplay messages carry the game time they were created at: after a jump back they stay on screen
+               until the replay passes that time again, so "Double Kill" from a later moment would be recorded
+               at the start. Forward jumps are harmless. If this replay already played past the clip's start
+               (frame measurements, an earlier clip), load it again. */
+            const Clip *c = &g_clips[g_cur];
+            if (g_cleanStart && c->flags[3] && g_furthest > c->start + 0.5) {
+                xlog("reloading the replay first (it already played up to %.1f; clip starts at %.1f)", g_furthest, c->start);
+                g_loadedFolder[0] = 0;
+                enter(S_LOAD);
+                break;
+            }
+        }
         char prev[MAX_PATH];
         newest_output(g_loadedFolder, prev, &g_prevTime);
         start_export(&g_clips[g_cur]);
@@ -1033,6 +1108,7 @@ static void on_frame(void) {
         newest_output(g_loadedFolder, out, &t);
         if (out[0] && CompareFileTime(&t, &g_prevTime) > 0 && !temp_files_exist(g_loadedFolder) && elapsed() > 4000) {
             xlog("clip %s done -> %s (%lu ms)", g_clips[g_cur].id, out, elapsed());
+            if (g_clips[g_cur].start + g_clips[g_cur].dur > g_furthest) g_furthest = (float)(g_clips[g_cur].start + g_clips[g_cur].dur);
             result("done %s %s", g_clips[g_cur].id, out);
             g_cur++;
             enter(S_NEXT);

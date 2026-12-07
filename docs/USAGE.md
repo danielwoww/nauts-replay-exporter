@@ -81,6 +81,8 @@ python -m nautsexport export clips.json --camera position --x 11 --y 0.7 --zoom 
 | `--window WxH` | run the game windowed at that size (e.g. `960x540`) instead of the `Config.txt` mode; videos keep `--resolution`, `Config.txt` is not changed |
 | `--hidden` | hide the game window (no window, no taskbar button) while it exports; combine with `--window` |
 | `--mute-game` | mute the game's sound output while it exports (its per-app volume-mixer switch); **the videos keep their sound** (use `--no-sound` to leave sound out of the videos) |
+| `--frame-size W` / `--frame-min W` / `--frame-margin M` | `camera=frame`: fixed width / smallest width / room around the players (see below) |
+| `--no-clean-start` | don't reload a replay that already played past a clip's start (with gameplay messages on, later kill messages would show at the clip start) |
 | `--offline-wait S` | Steam running but the game can't reach its servers: wait `S` seconds (default 20) at the menu, then close the "Connecting to Steam" popup anyway (offline mode) |
 | `--ids ...` / `--limit N` / `--skip-existing` | export part of a list |
 
@@ -119,14 +121,34 @@ You don't have to pick coordinates yourself: with `--camera frame` (in `find` or
 list) every moment gets a fixed camera that shows the player and the victims (for a death: the killer).
 Before recording a clip the exporter jumps the replay to just before each kill, follows each of those
 players for a second and notes where the camera is: the player's position 2 s before and at each kill, each
-victim 1 s and 0.3 s before its death. The clip is then recorded with a fixed camera centred on all those
-points, width = max(`--frame-min`, `--frame-margin` × (spread + 0.4)) in units, never wider than the map. The
-defaults are `--frame-min 2.4` and `--frame-margin 1.25`, so a normal duel looks a bit wider than the follow
-view and spread-out fights zoom out as needed. Measuring costs about 1 s per point (about 8 s for a double
-kill), with no extra game start. `results_*.json` reports what was used (`"frame": {"x", "y", "zoom"}`).
+victim 1 s and 0.3 s before its death. The follow camera trails the player a little (more while jumping) and
+stops half a view from the map edges, so each reading counts as an area (0.35 sideways, 0.25 down, 0.5 up;
+all the way to the edge when the camera was at its limit), and a point more than 1.6 units from the others
+(a fall, a teleport) is left out. The clip is then recorded with a fixed camera around those areas:
+width = `--frame-margin` (1.1) × their size, kept between `--frame-min` (2.4) and `--frame-max` (3.2) units -
+the follow view is 1.96, so it stays close to the normal game view (`--frame-max 0` allows up to the whole
+map). If the fight doesn't fit, the camera centres on where most of the points are. Measuring costs about
+1 s per point (about 8 s for a double kill), plus a reload of the replay (see *clean start* below).
+Tested on 10 double/triple kills spread over all six maps: 8 framed well at the default size, 1 with the
+action at the edge, 1 (a spread-out fight with a player dropping far down) mostly missed.
+`results_*.json` reports what was used (`"frame": {"x", "y", "zoom"}`).
 Clips can also give their own points: `"frame": [[time, "player"], ...]` in the clip list, or
 `frame=661@Player,660.7@Other%20Player` in a job file. Note that the follow camera trails a little behind
 fast jumps, and a fixed camera can't follow the fight around: it frames the moments around the kills.
+
+**Fixed size, automatic location:** `--frame-size 3` (job file `frame_size 3`; in the GUI: camera `frame` and
+a value in the *zoom* field) keeps every clip at exactly that width and only measures where the fight is,
+so a series of clips all have the same "zoom".
+
+### Leftover gameplay messages (clean start)
+
+The big centre-screen messages ("X has killed Y!", "Double Kill") remember the game time they appeared at.
+After the replay jumps *back*, they stay on screen until the replay passes that time again, so a clip that
+starts after the replay already played further (the `frame` measurements play the kills themselves; an
+earlier clip of the same match may end after this one starts) would show the kill messages of its own
+future at the start. With *gameplay messages* on, the exporter therefore loads the replay again in that case
+(about 5 s). Jumps forward are harmless, so ordinary clips don't need it. `--no-clean-start` (job file
+`clean_start 0`) turns it off.
 
 ## Clip lists (JSON)
 

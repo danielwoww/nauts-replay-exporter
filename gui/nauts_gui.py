@@ -882,7 +882,7 @@ class App:
             ttk.Label(pf, text=f"{k}").pack(side="left", padx=(0, 2))
             e = ttk.Entry(pf, textvariable=self.v[k], width=7); e.pack(side="left", padx=(0, 8))
             self.pos_entries.append(e)
-        ttk.Label(pf, text="(camera = position: centre + visible width, world units)").pack(side="left")
+        ttk.Label(pf, text="(position: centre + visible width; frame: zoom = fixed width, empty = fit)").pack(side="left")
 
         cf = ttk.LabelFrame(left, text="In-game checkboxes", padding=4)
         cf.grid(row=row, column=0, columnspan=4, sticky="ew", pady=4); row += 1
@@ -953,9 +953,9 @@ class App:
         self._camera_changed()
 
     def _camera_changed(self):
-        st = "normal" if self.v["camera"].get() == "position" else "disabled"
-        for e in self.pos_entries:
-            e.config(state=st)
+        cam = self.v["camera"].get()
+        for k, e in zip(("x", "y", "zoom"), self.pos_entries):    # frame: zoom = optional fixed frame size
+            e.config(state="normal" if cam == "position" or (cam == "frame" and k == "zoom") else "disabled")
 
     def browse_output(self):
         d = self.ask_dir(title="Output folder", initialdir=self.v["output"].get() or None)

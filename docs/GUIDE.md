@@ -103,7 +103,7 @@ do:
 |---|---|
 | **Quality** | `nvenc` = fast MP4 on NVIDIA graphics cards (the default when available); `x264-high` = MP4 on any PC; `mpeg-*` = the game's own encoder (big files). The app picks one that works on your PC. |
 | **FPS / Resolution** | Frame rate and size of the video, e.g. 60 fps at 1920x1080. |
-| **Camera** | `(per clip)` / `follow` = follow the tracked player; `auto` = the game's automatic camera; `overview` = the whole map; `frame` = a still camera that automatically frames you and the players you kill; `position` = a fixed spot you choose (x, y, zoom). |
+| **Camera** | `(per clip)` / `follow` = follow the tracked player; `auto` = the game's automatic camera; `overview` = the whole map; `frame` = a still camera that automatically frames you and the players you kill (type a number in **zoom** to always use that size, e.g. `3`); `position` = a fixed spot you choose (x, y, zoom). |
 | **Slow motion / speed** | `0.5` = half speed, `0.25` = quarter speed … `2` = double speed. |
 | **In-game checkboxes** | What is visible in the video: minimap, chat, top bar, kill messages, bought items, skill bar, and whether music and game sound are recorded. |
 | **Output folder** | Where the videos go. Default: **Videos\Nauts Replay Exporter**. |

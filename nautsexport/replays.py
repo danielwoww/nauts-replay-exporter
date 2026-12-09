@@ -133,6 +133,7 @@ class Replay:
     map_mod_id: str = ""            # non-empty/non-zero: a Steam Workshop map the game must download
     datetime: datetime | None = None
     players: list[Player] = field(default_factory=list)
+    merge: dict | None = None        # merged from two recordings of one match (splits.py): its manifest entry
     _chat: list[ChatEntry] | None = None
 
     @property
@@ -186,6 +187,8 @@ def read_replay(folder: Path) -> Replay | None:
             name=_attr(c, "name"), class_name=_attr(c, "className"), team=int(_attr(c, "team", "0") or 0),
             skin=int(_attr(c, "skin", "0") or 0), local=_attr(c, "local") == "1", bot=_attr(c, "isBot") == "1",
             time_entered=float(_attr(c, "timeEntered", "0") or 0), time_left=float(_attr(c, "timeLeft", "0") or 0)))
+    from .splits import load_manifest
+    r.merge = load_manifest(folder.parent).get(folder.name)
     return r
 
 
@@ -201,9 +204,12 @@ def read_chatlog(path: Path) -> list[ChatEntry]:
 
 
 def iter_replays(replays_dir: Path, version=None) -> Iterator[Replay]:
-    """All replays in a folder, oldest first; optionally only those whose `version` is (in) `version`."""
+    """All replays in a folder, oldest first; optionally only those whose `version` is (in) `version`.
+    The two part folders of a match merged by `repair-splits` are left out (their merged replay is listed)."""
+    from .splits import merged_part_folders
+    parts = merged_part_folders(replays_dir)
     for d in sorted(replays_dir.glob("Replay_*")):
-        if not d.is_dir():
+        if not d.is_dir() or d.name in parts:
             continue
         r = read_replay(d)
         if r and r.map_mod_id not in ("", "0"):

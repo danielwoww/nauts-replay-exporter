@@ -12,7 +12,7 @@ exporter/nauts_export.c   the DLL (one C file)
   frame_detour            per-frame callback on the game-logic thread (saves the SSE registers, see below)
   on_frame()              the job state machine:
                             WAIT_MENU -> (OFFLINE_WAIT -> OFFLINE -> OFFLINE_SETTLE) -> LOAD -> WAIT_HUD
-                            -> SETTLE -> FOLLOW -> (FRAME) -> EXPORT -> WAIT_ENC -> NEXT
+                            -> SETTLE -> FOLLOW (-> REFOLLOW -> FOLLOW) -> (FRAME) -> EXPORT -> WAIT_ENC -> NEXT
                             -> DONE -> QUIT, or in server mode DONE -> IDLE (polls the queue folder)
   start_export()          builds the export options + applier and calls applyOptions
   frame_step()/frame_box() camera=frame measurements and the fitted camera
@@ -22,6 +22,8 @@ nautsexport/replays.py    Replays.info / Chatlog.info parsing, character and map
 nautsexport/events.py     kills, deaths, multikills, announcements from the kill feed
 nautsexport/finders.py    clip builders (multikills, kills/deaths, overview stills, full match, close calls)
 nautsexport/jobs.py       job files, parallel workers, result collection, ffmpeg conversion
+nautsexport/splits.py     matches recorded as two replays (disconnect + rejoin): find and merge them
+nautsexport/nauthash.py   the Replays.info summary hash (copy of re/replay412/nauthash.py)
 nautsexport/server.py     export servers: start/stop/status, queue folders
 nautsexport/game.py       game folder, DLL install, ffmpeg management
 nautsexport/cli.py        argparse front end

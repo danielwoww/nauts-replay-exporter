@@ -27,8 +27,14 @@ def resolve_player(replay: Replay, player: str | None = None, character: str | N
     return lp.name if lp else None
 
 
-def _stamp(replay: Replay) -> str:
-    return replay.name.removeprefix("Replay_")
+def _stamp(replay: Replay, t: float | None = None) -> str:
+    """Clip names start with the replay folder's date; for a merged replay, the date of the part folder that holds
+    time t (so clips keep the names they had before the merge)."""
+    name = replay.name
+    if replay.merge and t is not None:
+        from .splits import part_folder_at
+        name = part_folder_at(replay.merge, t)
+    return name.removeprefix("Replay_")
 
 
 def _mmss(t: float) -> str:
@@ -52,7 +58,7 @@ def multikill_clips(replays: Iterable[Replay], player: str | None = None, charac
             clips.append(Clip(
                 id=f"{len(clips) + 1:04d}", replay=r.name, replay_id=r.replay_id, start=start,
                 duration=round(end - int(start) + 0.49), player=name, camera=camera, version=r.version,
-                name=f"{_stamp(r)}_{mk.label}Kill_{_mmss(mk.start)}",
+                name=f"{_stamp(r, mk.start)}_{mk.label}Kill_{_mmss(mk.start)}", refollow=bool(r.merge),
                 meta={"kills": [k.time for k in mk.kills], "victims": [k.victim for k in mk.kills],
                       "label": mk.label, "map": r.map}))
     return clips
@@ -72,7 +78,7 @@ def kill_clips(replays: Iterable[Replay], player: str | None = None, character: 
             clips.append(Clip(
                 id=f"{len(clips) + 1:04d}", replay=r.name, replay_id=r.replay_id, start=start,
                 duration=round(pre + post), player=name, camera=camera, version=r.version,
-                name=f"{_stamp(r)}_{_mmss(k.time)}_{_safe(what)}",
+                name=f"{_stamp(r, k.time)}_{_mmss(k.time)}_{_safe(what)}", refollow=bool(r.merge),
                 meta={"time": k.time, "killer": k.killer, "victim": k.victim, "map": r.map}))
     return clips
 

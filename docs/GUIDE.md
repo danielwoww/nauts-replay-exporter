@@ -150,6 +150,7 @@ keeps the game open between exports so it doesn't have to start each time.
 | "Awesomenauts.exe not found" | Click **Setup...** > **Browse...** and pick the game folder (see step 2). |
 | "Close Awesomenauts first" | The exporter can't be installed while the game is running. Quit the game and try again. |
 | A clip shows "Connecting to Steam" | Rare. Click **Re-export failed/dialog clips**. If it keeps happening, start Steam first. |
+| "No further data for this replay" in the game | You disconnected or crashed in that match and rejoined, so the game saved it as two replays. The exporter repairs this by itself when it exports (the **Log** says "recorded as two replays - merged"). |
 | The export stops or a clip fails | Check the **Log**. Click **Re-export failed/dialog clips** to try only those again. |
 | No sound in the game while exporting | That's **mute game sound**, which is on purpose. The videos have sound. Your normal game sound comes back automatically. |
 | Videos are huge `.mpeg` files | ffmpeg isn't set up yet. Open **Setup...** and click **Download ffmpeg**. |

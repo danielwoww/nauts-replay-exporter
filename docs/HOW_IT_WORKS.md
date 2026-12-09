@@ -8,7 +8,7 @@ A replay is a folder in `<game>\Data\Replays\Replay_YYYY_MM_DD_HH_MM_SS\`:
 |---|---|
 | `Replays.info` | XML: map, game version, duration, `replayID`, and every player (name, class, skin, team, local?, bot?, joined/left times) |
 | `Chatlog.info` | XML: the kill feed, announcements and chat, each with `time` = whole seconds since the replay started |
-| `<steamid>_<from>_<to>.b` / `.c` | the recorded match in 10-second blocks, bit-packed (the `_w` suffix marks the block where the match was won) |
+| `<steamid>_<from>_<to>.b` / `.c` | the recorded match in 10-second blocks, bit-packed (the `_w` suffix marks the last block of a recording: the match end, or a disconnect - see [repair-splits](USAGE.md#matches-recorded-as-two-replays)) |
 | `Data\Replays\Replays.info` | an index of all replays, used by the replay browser |
 
 There are no pictures in a replay. To make a video, the game has to load the map and play the match back

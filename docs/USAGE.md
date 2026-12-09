@@ -12,6 +12,7 @@ help. The installed app has the same commands: `"Nauts Replay Exporter.exe" --cl
 | `install` / `uninstall` | put the exporter DLL into the game folder / restore the original |
 | `ffmpeg status\|download\|install\|remove\|custom` | manage the ffmpeg the in-game encoder uses ([FFMPEG.md](FFMPEG.md)) |
 | `server start\|stop\|status` | keep game instances running and feed them jobs ([below](#export-server)) |
+| `repair-splits [ID ...] [--dry-run]` | merge matches recorded as two replays into one playable replay (`export` does it automatically; [below](#matches-recorded-as-two-replays)) |
 
 `--all-versions` also lists replays of game versions the exporter can't play.
 
@@ -128,6 +129,30 @@ death: the killer) are around each kill and fits a still camera around them; it 
 measured point, and `results_*.json` reports the camera it used (`"frame": {"x", "y", "zoom"}`). How the
 measurement works and how well it does: [HOW_IT_WORKS.md](HOW_IT_WORKS.md#cameraframe).
 
+## Matches recorded as two replays
+
+When the player who records disconnects (or the game crashes) and rejoins, the game writes the match as **two
+replay folders with the same replay ID**: part 1 up to the disconnect, part 2 from the rejoin to the end, both on
+the match clock. The game finds replays by ID and opens one part, so moments in the other part can't be exported:
+the replay viewer shows "no further data for this replay" and the export times out.
+
+**`export` repairs these automatically:** before it starts the game, it merges every such match that a clip
+in the list comes from (the log says so). To list or merge them yourself:
+
+```text
+python -m nautsexport repair-splits --dry-run        # list them
+python -m nautsexport repair-splits                  # merge all of them (or give the replay IDs to merge)
+```
+
+A merge writes one new folder per match with a new replay ID: the blocks of both parts, the kill feed of
+both, and a `Replays.info` with both parts' players. The game plays it like a replay with a gap. The original
+folders are not changed. The merges are listed in `Data\Replays
+autsexport_merged.json`; `find` then skips the
+two parts, and clip names stay the same as before (they use the part folder's date). `export` loads clips of
+either part from the merged replay, and picks the player to follow only after jumping to the clip
+(`refollow=1`: the player exists once per part, and the one from part 1 is gone after the gap). Pairs where one
+part is empty (under a second) are skipped; whether the game opens the right part for those is untested.
+
 ## Clip lists (JSON)
 
 `find` writes them, `export` reads them, and your own scripts can make them:
@@ -171,7 +196,7 @@ offline 1                    # without Steam: close the "Connecting to Steam" po
 offline_wait 20              # Steam running but not connected: wait this long, then close it too
 frame_size 3                 # camera=frame: fixed width (also frame_min, frame_max, frame_margin)
 clean_start 1                # reload a replay that already played past the clip start (default 1)
-# clip <id> <replayFolder> <replayID> <startSeconds> <durationSeconds> [key=value ...]
+# clip <id> <replayFolder> <replayID> <startSeconds> <durationSeconds> [key=value ...]   (keys: see nauts_export.c; refollow=1 for merged replays)
 clip a Replay_2026_01_31_20_15_00 109775240000000000 106 13
 clip b Replay_2026_01_31_20_15_00 109775240000000000 113 2 camera=overview
 clip c Replay_2026_02_14_18_30_00 109775241111111111 49 14 player=Some%20Name codec=3 flags=11111111

@@ -55,6 +55,9 @@
  *       before recording the DLL jumps to each time, follows that player and reads where the camera is
  *       version: the replay's Replays.info version; <= 412 switches the chunk reader to 30-bit player ids
  *       speed: playback speed while exporting, e.g. 0.5 = slow motion (0.25 .. 4)
+ *       refollow=1: before choosing the player to follow, jump to just before the clip and wait until the replay
+ *       is there. For replays merged from two recordings of one match (disconnect + rejoin): the player then
+ *       exists twice, and the one chosen at the start of the replay is gone after the gap.
  *       (player names with spaces: use %20)
  */
 #define _CRT_SECURE_NO_WARNINGS
@@ -161,7 +164,7 @@ typedef struct {
     char id[32], folder[64], replayId[32];
     double start, dur;
     wchar_t player[64];
-    int camera, codec, version;
+    int camera, codec, version, refollow;
     float x, y, zoom, speed;
     char fps[16], res[16];
     unsigned char flags[8];
@@ -257,6 +260,7 @@ static void apply_setting(Clip *c, const char *key, const char *v) {
     else if (!strcmp(key, "codec")) c->codec = atoi(v);
     else if (!strcmp(key, "speed")) c->speed = (float)atof(v);
     else if (!strcmp(key, "version")) c->version = atoi(v);
+    else if (!strcmp(key, "refollow")) c->refollow = atoi(v);
     else if (!strcmp(key, "flags")) set_flags(c, v);
     else if (!strcmp(key, "frame")) set_frame(c, v);
     else if (!strcmp(key, "frame_min")) g_frameMin = (float)atof(v);
@@ -841,7 +845,8 @@ static BOOL temp_files_exist(const char *folder) {
 }
 
 /* ---------------------------------------------------------------- job state machine (game thread) */
-enum { S_WAIT_MENU, S_OFFLINE_WAIT, S_OFFLINE, S_LOAD, S_WAIT_HUD, S_SETTLE, S_FOLLOW, S_FRAME, S_EXPORT, S_WAIT_ENC, S_NEXT, S_DONE, S_QUIT, S_IDLE, S_OFFLINE_SETTLE };
+enum { S_WAIT_MENU, S_OFFLINE_WAIT, S_OFFLINE, S_LOAD, S_WAIT_HUD, S_SETTLE, S_FOLLOW, S_FRAME, S_EXPORT, S_WAIT_ENC, S_NEXT, S_DONE, S_QUIT, S_IDLE, S_OFFLINE_SETTLE, S_REFOLLOW };
+static int g_refollowed = -1;                            /* clip index whose refollow jump is done */
 static int   g_state = S_WAIT_MENU;
 static DWORD g_t0, g_frames, g_lastBeat, g_menuSeen, g_encFrames0;
 static int   g_retried;
@@ -1205,7 +1210,7 @@ static void on_frame(void) {
         break;
     case S_LOAD:
         if (elapsed() < 1500) break;                     /* let the disk reload settle */
-        g_hud = NULL; g_furthest = 0;
+        g_hud = NULL; g_furthest = 0; g_refollowed = -1;
         set_player_id_width(g_clips[g_cur].version);
         if (!search_and_watch(g_clips[g_cur].replayId)) { fail_clip("no replay browser"); break; }
         strcpy(g_loadedFolder, g_clips[g_cur].folder);
@@ -1239,6 +1244,13 @@ static void on_frame(void) {
         const Clip *c = &g_clips[g_cur];
         if (c->camera == CAM_FRAME) { g_fk = 0; g_fphase = 0; g_fn = 0; enter(S_FRAME); break; }
         if (c->camera != CAM_FOLLOW || !c->player[0]) { enter(S_EXPORT); break; }
+        if (c->refollow && g_refollowed != g_cur && c->start > 1.5 && time_dock()) {    /* see refollow= in the header */
+            *replay_clock() = (float)(c->start - 1.0);
+            if (*(unsigned char *)((char *)time_dock() + 0x10)) set_paused(0);
+            xlog("refollow: jumping to %.1f before choosing the player", c->start - 1.0);
+            enter(S_REFOLLOW);
+            break;
+        }
         int slot = find_player_slot(c->player, FALSE);
         if (slot < 0) {
             if (elapsed() > 45000) { find_player_slot(c->player, TRUE); fail_clip("player not found in replay"); }
@@ -1248,6 +1260,15 @@ static void on_frame(void) {
         ((SelectPlayer_t)VA(A_SELECT_PLAYER))(toolbar(), NULL, slot);
         xlog("following slot %d (%ls)", slot, c->player);
         enter(S_EXPORT);
+        break;
+    }
+    case S_REFOLLOW: {                               /* wait until the replay is at the jump target */
+        const Clip *c = &g_clips[g_cur];
+        if (elapsed() < 1000) break;
+        if (*replay_clock() < c->start - 1.05 && elapsed() < 8000) break;
+        xlog("refollow: replay clock %.2f", *replay_clock());
+        g_refollowed = g_cur;
+        enter(S_FOLLOW);
         break;
     }
     case S_FRAME:                                    /* camera=frame: measure, then export as position */

@@ -46,6 +46,7 @@ class Clip:
     version: int | None = None      # Replays.info version of the replay (412 replays need a reader tweak)
     snapshot: float | None = None   # also save a PNG this many seconds into the video
     frame: list | None = None       # camera=frame: [[time, player], ...] to keep in view (default: from meta)
+    refollow: bool = False          # replay merged from two recordings (splits.py): choose the player after a jump
     meta: dict = field(default_factory=dict)
 
 
@@ -143,6 +144,8 @@ def job_text(clips: list[Clip], s: Settings) -> str:
             extra.append("camera=" + c.camera)
         if c.version:
             extra.append(f"version={c.version}")
+        if c.refollow:
+            extra.append("refollow=1")
         if (c.camera or s.camera) == "frame":
             pts = frame_points(c)
             if pts:
@@ -289,6 +292,20 @@ def export(clips: list[Clip], s: Settings, log=print) -> dict:
             raise SystemExit(f"clip {c.id}: speed must be one of {SPEEDS}")
     G.require_steam(log)
     G.install_exporter(game)
+    from .splits import find_splits, load_manifest, merge
+    rdir = G.replays_dir(game)
+    wanted = {c.replay for c in clips}
+    for sp in find_splits(rdir):         # a match recorded as two replays: merge it first (splits.py)
+        if not sp.problem and not sp.merged and wanted & {p.folder for p in sp.parts}:
+            log(f"{' + '.join(p.folder for p in sp.parts)}: one match recorded as two replays "
+                f"- merged into {merge(rdir, sp)}")
+    merged = load_manifest(rdir)
+    part_of = {p["folder"]: f for f, m in merged.items() for p in m["parts"]}
+    for c in clips:                      # also for clip lists written before the merge or by hand
+        if c.replay in part_of:          # a part of a merged match: the game can't load it by ID - use the merge
+            c.replay = part_of[c.replay]; c.replay_id = merged[c.replay]["replay_id"]
+        if c.replay in merged:
+            c.refollow = True
     out_dir = Path(s.output); out_dir.mkdir(parents=True, exist_ok=True)
     enc = G.encoder_dir(game)
     stamp = time.strftime("%Y%m%d_%H%M%S")

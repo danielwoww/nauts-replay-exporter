@@ -26,6 +26,9 @@ hundreds of them unattended, instead of clicking through the replay viewer for e
 * **Runs in the background:** your mouse and keyboard are never used, the game window can be small,
   hidden or muted (the videos keep their sound), and Steam doesn't have to be running.
 * **Old replays:** replays from game version 4.7.2 and newer play on the current game, unchanged.
+* **Automatic replay repair:** when you disconnected or crashed and rejoined, the game saves the match as two
+  replays that it can't play past the disconnect ("no further data for this replay"). The exporter merges the
+  two parts into one playable replay and exports those moments too; your original replays stay as they are.
 * **Desktop app** with an installer, or a command-line tool and Python library for scripting.
 
 ## Requirements

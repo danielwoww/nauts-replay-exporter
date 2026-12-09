@@ -95,6 +95,25 @@ def cmd_install(args):
     print("exporter installed (inactive unless the game is started with -nautsjob)")
 
 
+def cmd_repair_splits(args):
+    from . import splits as S
+    rdir = G.replays_dir(G.game_dir(args.game_dir))
+    found = [s for s in S.find_splits(rdir) if not args.ids or s.replay_id in args.ids]
+    if not found:
+        print("no matches recorded as two replays"); return
+    todo = [s for s in found if not s.problem and not s.merged]
+    for s in found:
+        p1, p2 = s.parts[0], s.parts[-1]
+        state = (f"merged: {s.merged}" if s.merged else f"skipped: {s.problem}" if s.problem
+                 else "would merge" if args.dry_run else "merging")
+        mmss = lambda t: f"{int(t) // 60}:{int(t) % 60:02d}"
+        print(f"{s.replay_id}: {p1.folder} ({mmss(p1.start)}-{mmss(p1.end)}) + {p2.folder} "
+              f"({mmss(p2.start)}-{mmss(p2.end)}) - {state}")
+        if state == "merging":
+            print(f"    -> {S.merge(rdir, s)}")
+    print(f"{len(found)} split matches, {len(todo)} {'to merge' if args.dry_run else 'merged now'}")
+
+
 def cmd_uninstall(args):
     print("original xinput1_3.dll restored" if G.uninstall_exporter(G.game_dir(args.game_dir)) else "not installed")
 
@@ -219,6 +238,12 @@ def main(argv=None):
     p.add_argument("--dll", help="path to a built xinput1_3.dll (default exporter/xinput1_3.dll)")
     p.set_defaults(f=cmd_install)
     sub.add_parser("uninstall", help="restore the game's original xinput1_3.dll").set_defaults(f=cmd_uninstall)
+
+    p = sub.add_parser("repair-splits", help="merge matches the game recorded as two replays (disconnect + rejoin) "
+                       "into one playable replay; the originals are kept")
+    p.add_argument("ids", nargs="*", help="only these replayIDs (default: all)")
+    p.add_argument("--dry-run", action="store_true", help="only list them")
+    p.set_defaults(f=cmd_repair_splits)
     sub.add_parser("status", help="show install / ffmpeg status").set_defaults(f=cmd_status)
 
     p = sub.add_parser("server", help="keep game instances running and feed them jobs (no start-up per export)")

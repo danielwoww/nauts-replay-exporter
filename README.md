@@ -26,9 +26,15 @@ hundreds of them unattended, instead of clicking through the replay viewer for e
 * **Runs in the background:** your mouse and keyboard are never used, the game window can be small,
   hidden or muted (the videos keep their sound), and Steam doesn't have to be running.
 * **Old replays:** replays from game version 4.7.2 and newer play on the current game, unchanged.
+* **Projectiles aimed down are drawn right:** replays draw shots aimed downwards (Clunk's missiles, Raelyn's
+  and Penny's shots, Derpl's turret mode, turret shots ...) level, because the replay format can't store their
+  angle. The exporter works the angle out from how the shot moves, so the videos show it pointing the right way
+  ([how](docs/HOW_IT_WORKS.md#projectile-angles)):
+  ![Before / after](docs/screenshots/projectile_angles_clunk.jpg)
 * **Automatic replay repair:** when you disconnected or crashed and rejoined, the game saves the match as two
   replays that it can't play past the disconnect ("no further data for this replay"). The exporter merges the
-  two parts into one playable replay and exports those moments too; your original replays stay as they are.
+  two parts into one playable replay and exports those moments too; your original replays stay as they are
+  ([how](docs/USAGE.md#matches-recorded-as-two-replays)).
 * **Desktop app** with an installer, or a command-line tool and Python library for scripting.
 
 ## Requirements

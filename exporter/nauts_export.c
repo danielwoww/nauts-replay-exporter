@@ -42,6 +42,9 @@
  *     audio_gain 0.7             level of the recorded sound mix before the limiter (1 = the game's level)
  *     fix_audio 1                fix the game's recorded sound: its mixer wraps around on loud sounds (crackle
  *                                on explosions); soft limiter instead (default on, 0 = the game's own code)
+ *     fix_angles 1               fix projectiles that replays draw level when they were aimed downwards (default
+ *                                on, 0 = the game's own angles); angle_log 1 logs the decisions, angle_force <id>
+ *                                draws that animation template at 90 degrees (to identify it)
  *     realtime 1                 hold the game to real time while recording (one video frame per 1/fps s);
  *                                not needed for the sound (the recorder mixes per frame), kept for testing
  *     clean_start 1              with gameplay messages on: if the replay already played past a clip's start
@@ -177,6 +180,9 @@ static float g_frameSize;                                 /* frame_size: fixed w
 static float g_frameMax = 3.2f;                           /* frame_max: widest automatic frame (0 = no limit) */
 static float g_audioGain = 0.7f;                         /* audio_gain: level of the recorded mix (the game's is hot) */
 static int   g_fixAudio = 1;                              /* fix_audio 0: the game's own (wrapping) sound conversion */
+static int   g_fixAngles = 1;                             /* fix_angles 0: the game's own (level) projectile angles */
+static int   g_angleLog;                                  /* angle_log 1: log the projectile-angle decisions */
+static int   g_angleForce = -1;                           /* angle_force <template>: draw it at 90 degrees (testing) */
 static char  g_dumpAudio[MAX_PATH];                       /* diagnostic "dumpaudio <folder>": raw pipe writes */
 static int   g_realtime = 0;                              /* realtime 1: pace frames while recording */
 static int   g_cleanStart = 1;                            /* clean_start: reload rather than seek back (messages) */
@@ -271,6 +277,9 @@ static void apply_setting(Clip *c, const char *key, const char *v) {
     else if (!strcmp(key, "realtime")) g_realtime = atoi(v);
     else if (!strcmp(key, "dumpaudio")) snprintf(g_dumpAudio, MAX_PATH, "%s", v);
     else if (!strcmp(key, "fix_audio")) g_fixAudio = atoi(v);
+    else if (!strcmp(key, "fix_angles")) g_fixAngles = atoi(v);
+    else if (!strcmp(key, "angle_log")) g_angleLog = atoi(v);
+    else if (!strcmp(key, "angle_force")) g_angleForce = atoi(v);
     else if (!strcmp(key, "audio_gain")) g_audioGain = (float)atof(v);
 }
 
@@ -1395,6 +1404,203 @@ static BOOL check_build(void) {
     return TRUE;
 }
 
+/* ---------------------------------------------------------------- projectile angles in replays
+   The replay format stores the angle of world animations (bullets, rockets, turret shots ...) as 0..360 degrees in
+   7 bits (ReplayFormatSettings, the group at +0x14c), but the game records the sprite angle in -180..180: every
+   negative angle - any shot aimed downwards - is clamped to 0/360 and plays back level. The positions are recorded
+   fine, so for animation types the replay shows rotating, a recorded angle of 0/360 is replaced by the direction of
+   movement. Hooked: the angle-track lookup (FUN_006b58b0, thiscall(track, float *out), time in xmm2) in the world-
+   animation visualiser FUN_007dc990; ebx = the animation record (+0x4c position track, +0x5c angle track, +0x2c
+   animation id, +0x0c/+0x1c start/end), esi = its visual (+0x18 sprite: +0x10 angle, +0x44 mirrored). */
+#define A_ANIM_ANGLE_CALL 0x7dcb7b
+#define A_TRACK_FLOAT     0x6b58b0
+#define A_TRACK_POS       0x6b59e0
+#define MIN_BULLET_SPEED  0.15f                           /* world units per second (1 unit ~ 1000 px at 1080p) */
+static uintptr_t g_trackFloat, g_trackPos;
+static int   g_rotAnim[256], g_nRotAnim;                  /* animation ids seen with a real (non-0/360) angle */
+static char *g_loggedRec[64]; static int g_nLoggedRec;
+
+__declspec(naked) static float *__cdecl track_pos(char *track, float t, float *out) {
+    __asm {
+        mov ecx, [esp+4]
+        movss xmm2, [esp+8]
+        push dword ptr [esp+12]
+        call dword ptr [g_trackPos]
+        ret
+    }
+}
+__declspec(naked) static float *__cdecl track_float(char *track, float t, float *out) {
+    __asm {
+        mov ecx, [esp+4]
+        movss xmm2, [esp+8]
+        push dword ptr [esp+12]
+        call dword ptr [g_trackFloat]
+        ret
+    }
+}
+/* per animation template: samples (moving, angle not 0/360) whose angle followed the movement, and the others */
+static int g_tplId[1024], g_tplHit[1024], g_tplMiss[1024], g_nTpl;
+static int rot_anim_known(int anim) {
+    for (int i = 0; i < g_nRotAnim; i++) if (g_rotAnim[i] == anim) return 1;
+    return 0;
+}
+static void tpl_sample(int anim, int follows, float a) {
+    int i = 0;
+    while (i < g_nTpl && g_tplId[i] != anim) i++;
+    if (i == g_nTpl) { if (g_nTpl == 1024) return; g_tplId[g_nTpl++] = anim; }
+    if (follows) g_tplHit[i]++; else g_tplMiss[i]++;
+    if (!rot_anim_known(anim) && g_nRotAnim < 256 && g_tplHit[i] >= 3 && g_tplHit[i] >= 4 * g_tplMiss[i]) {
+        g_rotAnim[g_nRotAnim++] = anim;
+        if (g_angleLog) xlog("angles: animation %d rotates (%d of %d samples follow the movement, last %.1f)",
+                             anim, g_tplHit[i], g_tplHit[i] + g_tplMiss[i], a);
+    }
+}
+static float angle_diff(float a, float b) {
+    float d = fmodf(fabsf(a - b), 360.0f);
+    return d > 180.0f ? 360.0f - d : d;
+}
+/* Learn which animation templates rotate with their movement from every animation record of a replay block (once
+   per block), so that the first shots of a clip are fixed too: a moving record whose recorded angle is not 0/360
+   and matches its direction of movement (either mirror convention). */
+static char *g_scannedBlock[32]; static int g_nScanned;
+static void learn_block(char *block) {
+    for (int i = 0; i < 32; i++) if (g_scannedBlock[i] == block) return;
+    g_scannedBlock[g_nScanned++ % 32] = block;
+    char **b = *(char ***)(block + 0xf0), **e = *(char ***)(block + 0xf4);
+    if (!b || e < b || e - b > 100000) return;
+    for (char **p = b; p < e; p++) {
+        char *rec = *p;
+        int anim = *(int *)(rec + 0x20);
+        if (rot_anim_known(anim) || g_nRotAnim >= 256) continue;
+        float s = *(float *)(rec + 0xc), en = *(float *)(rec + 0x1c);
+        for (int k = 1; k <= 3; k++) {
+            float t = s + (en - s) * k / 4.0f, a, p0[2], p1[2], *r;
+            if (en - s < 0.2f) break;
+            r = track_float(rec + 0x5c, t, &a); a = *r;
+            if (a < 1.5f || a > 358.5f) continue;
+            r = track_pos(rec + 0x4c, t - 0.05f, p0); p0[0] = r[0]; p0[1] = r[1];
+            r = track_pos(rec + 0x4c, t + 0.05f, p1); p1[0] = r[0]; p1[1] = r[1];
+            float dx = p1[0] - p0[0], dy = p1[1] - p0[1];
+            if (sqrtf(dx * dx + dy * dy) / 0.1f <= MIN_BULLET_SPEED) continue;
+            tpl_sample(anim, angle_diff(a, atan2f(dy, dx) * 57.29578f) < 15.0f ||
+                             angle_diff(a, -atan2f(dy, -dx) * 57.29578f) < 15.0f, a);
+        }
+    }
+}
+/* A record that was level for its whole life while flying in a straight line at constant speed is a bullet whose
+   (downward) angle was lost, even if no shot of its kind was ever recorded at a real angle (turrets mounted high
+   only fire downwards). Falling things speed up or curve, and are left alone. Cached per record. */
+static char *g_straightRec[64]; static float g_straightStart[64]; static signed char g_straightVal[64];
+static int g_nStraight;
+static int tpl_rotates_randomly(int anim) {   /* its non-level angles mostly don't follow the movement */
+    for (int i = 0; i < g_nTpl; i++)
+        if (g_tplId[i] == anim) return g_tplMiss[i] >= 3 && g_tplMiss[i] > g_tplHit[i];
+    return 0;
+}
+static int straight_level_flight(char *rec) {
+    if (tpl_rotates_randomly(*(int *)(rec + 0x20))) return 0;
+    for (int i = 0; i < 64; i++)
+        if (g_straightRec[i] == rec && g_straightStart[i] == *(float *)(rec + 0xc)) return g_straightVal[i];
+    float s = *(float *)(rec + 0xc), e = *(float *)(rec + 0x1c), px[5], py[5], *r;
+    int ok = e - s >= 0.15f && e - s <= 2.5f;                 /* bullets are short-lived (drifting smoke isn't) */
+    for (int k = 0; ok && k < 5; k++) {
+        float t = s + (e - s) * (0.1f + 0.2f * k), a, p[2];
+        r = track_float(rec + 0x5c, t, &a); a = *r;
+        if (!(a < 1.5f || a > 358.5f)) ok = 0;
+        r = track_pos(rec + 0x4c, t, p); px[k] = r[0]; py[k] = r[1];
+    }
+    if (ok) {
+        float dt = (e - s) * 0.2f, v0 = 0, ang0 = 0;
+        for (int k = 0; ok && k < 4; k++) {
+            float dx = px[k + 1] - px[k], dy = py[k + 1] - py[k], v = sqrtf(dx * dx + dy * dy) / dt;
+            float ang = atan2f(dy, dx) * 57.29578f;
+            if (k == 0) { v0 = v; ang0 = ang; if (v < MIN_BULLET_SPEED) ok = 0; }
+            else if (fabsf(v - v0) > 0.15f * v0 || angle_diff(ang, ang0) > 4.0f) ok = 0;
+        }
+    }
+    g_straightRec[g_nStraight % 64] = rec; g_straightStart[g_nStraight % 64] = s; g_straightVal[g_nStraight % 64] = (signed char)ok; g_nStraight++;
+    return ok;
+}
+static void __cdecl angle_fix(float *out, char *atrack, char *rec, char *vis, float t, char *block) {
+    float a = *out, p0[2], p1[2], t0 = t - 0.05f, t1 = t + 0.05f;
+    float start = *(float *)(rec + 0xc), end = *(float *)(rec + 0x1c);
+    int anim = *(int *)(rec + 0x20);                     /* animation template (the visuals are pooled by it) */
+    (void)atrack;
+    if (block) learn_block(block);
+    float clock = block ? t + *(float *)(block + 0x10) : t;   /* replay time (t is relative to the block) */
+    if (t0 < start) t0 = start;
+    if (t1 > end) t1 = end;
+    if (t1 - t0 < 0.02f) return;
+    float *r = track_pos(rec + 0x4c, t0, p0); p0[0] = r[0]; p0[1] = r[1];
+    r = track_pos(rec + 0x4c, t1, p1); p1[0] = r[0]; p1[1] = r[1];
+    float dx = p1[0] - p0[0], dy = p1[1] - p0[1], speed = sqrtf(dx * dx + dy * dy) / (t1 - t0);
+    char *spr = vis ? *(char **)(vis + 0x18) : NULL;
+    int mirrored = spr ? *(unsigned char *)(spr + 0x44) : -1;
+    /* the sprite angle of a bullet: atan2(dy, dx), or -atan2(dy, -dx) when the sprite is mirrored (moving left) */
+    float move = mirrored == 1 ? -atan2f(dy, -dx) * 57.29578f : atan2f(dy, dx) * 57.29578f;
+    int level = a < 1.5f || a > 358.5f;
+    float fixed = a;
+    /* only angles the recorder clamped: a sprite that is not mirrored and points below the horizontal (mirrored
+       sprites are stored as -angle, and those were wrapped correctly) */
+    if (g_fixAngles && level && speed > MIN_BULLET_SPEED && mirrored != 1 && move < -2.0f &&
+        (rot_anim_known(anim) || straight_level_flight(rec))) {
+        fixed = move;
+        *out = fixed;
+    }
+    if (anim == g_angleForce) *out = 90.0f;
+    if (g_angleLog) {
+        int seen = 0;
+        for (int i = 0; i < g_nLoggedRec; i++) if (g_loggedRec[i] == rec) seen = 1;
+        if (!seen && speed > MIN_BULLET_SPEED) {
+            g_loggedRec[g_nLoggedRec++ % 64] = rec; if (g_nLoggedRec > 64) g_nLoggedRec = 64;
+            xlog("angles: anim %d t %.2f recorded %.1f movement %.1f (dx %.2f dy %.2f, speed %.1f) mirrored %d -> %.1f",
+                 anim, clock, a, atan2f(dy, dx) * 57.29578f, dx, dy, speed, mirrored, fixed);
+        }
+    }
+}
+__declspec(naked) static void angle_thunk(void) {
+    __asm {
+        push ebp
+        mov ebp, esp
+        sub esp, 8
+        movss [ebp-4], xmm2
+        mov [ebp-8], ecx
+        push ebx
+        push esi
+        push edi
+        push dword ptr [ebp+8]
+        call dword ptr [g_trackFloat]
+        mov ecx, [ebp]
+        push dword ptr [ecx+8]
+        push dword ptr [ebp-4]
+        push esi
+        push ebx
+        push dword ptr [ebp-8]
+        push eax
+        call angle_fix
+        add esp, 24
+        mov eax, [ebp+8]
+        pop edi
+        pop esi
+        pop ebx
+        movss xmm2, [ebp-4]
+        mov esp, ebp
+        pop ebp
+        ret 4
+    }
+}
+static void patch_angles(void) {
+    unsigned char *call = (unsigned char *)VA(A_ANIM_ANGLE_CALL);
+    g_trackFloat = VA(A_TRACK_FLOAT); g_trackPos = VA(A_TRACK_POS);
+    if (call[0] != 0xE8 || (uintptr_t)(call + 5) + *(int *)(call + 1) != g_trackFloat) {
+        xlog("unexpected code at the animation angle lookup - projectile angles not fixed");
+        return;
+    }
+    unsigned char c[5] = {0xE8};
+    *(int *)(c + 1) = (int)((uintptr_t)angle_thunk - (uintptr_t)(call + 5));
+    patch_bytes((uintptr_t)call, c, 5);
+}
+
 static void activate(void) {
     g_base = (uintptr_t)GetModuleHandleW(NULL);
     if (g_serverDir[0]) {
@@ -1447,6 +1653,7 @@ static void activate(void) {
     static const unsigned char ret[] = {0xC3};                /* export runs never write the save game, */
     patch_bytes(VA(A_SAVEGAME_SAVE), ret, 1);                 /* so parallel instances can't corrupt it */
     if (g_fixAudio) patch_pcm_loop();
+    if (g_fixAngles || g_angleLog) patch_angles();
     static const unsigned char ret4[] = {0xC2, 0x04, 0x00};   /* never show the "recording finished" popup: */
     patch_bytes(VA(A_ENCODING_DONE_POPUP), ret4, 3);          /* it would be recorded into the next clip    */
     {   static const unsigned char entryPrologue[] = {0x55, 0x8b, 0xec, 0x56, 0x8b, 0x75, 0x08};

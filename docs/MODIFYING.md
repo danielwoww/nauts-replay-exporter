@@ -65,6 +65,10 @@ All addresses are virtual addresses for image base `0x400000` (the exe is ASLR-r
 | `0x1087980` | global `ReplayFormatSettings*` | +0x00 format version, +0x38 player-id width, +0x9b4 initialised |
 | `0x709810` | recording mixer: sums the per-sound float buffers (thiscall, ecx = vector of 0x20-byte entries: +0 float *stereo, +4 type, +8 frames; edx = frames) | hooked (6 bytes) to silence buffers with NaN/absurd values (broken sounds of old replays); per-sound rendering is `0x70a210`, mono->stereo `0x7098f0` |
 | `0x70a4f0` | recording mixer: float -> int16 loop (`cvttss2si ecx,[ebx+edx*4]; mov [edi+edx*2],cx; inc edx; cmp edx,esi; jl`) | replaced by a jmp to the DLL's peak limiter (`fix_audio`); the loop continues at `0x70a4fe`. The PCM goes from the sound manager (`0x1087c08`, vtable `0xf46110`, `+0x14` = take the next buffer) to the encoder's audio ffmpeg via `fwrite` (`0x8bc870`) |
+| `0x7dcb7b` | `call 0x6b58b0` in the world-animation visualiser `0x7dc990` (record in ebx: +0x0c/+0x1c start/end, +0x20 template, +0x4c position track, +0x5c angle track; esi = visual, +0x18 sprite: +0x10 angle, +0x44 mirrored) | redirected to the DLL's angle fix (`fix_angles`) |
+| `0x6b58b0` / `0x6b59e0` | float / position track lookup | thiscall(track, out*), time in xmm2, `ret 4`; returns out |
+| `0x7d9800` | `ReplayFormatSettings` setup | angle groups (min 0, max 360, 7 bits) at +0x14c, +0x1e8, +0x340 |
+| `0xb3f0a0` | `BitOutStream` write of a scaled float | converts to unsigned and caps at 2^bits-1: negative angles are lost |
 | `0x8096c0` | time dock button handler | rewind/forward write `*(timeDock+8)+0x34` (replay clock, seconds) = clock ∓ 15 / 3 s; the DLL seeks by writing that float (camera=frame) |
 | `0x8098f0` | `ReplayTimeControlDock::setPaused(bool)` | thiscall, `ret 4`; state in timeDock+0x10 (1 = paused) |
 | `0x8099a0` | `ReplayTimeControlDock::setPlaybackSpeed` | ecx = time dock (applier[3]), speed in xmm1; accepts 2^n for log2(8·speed) in 0..6 |

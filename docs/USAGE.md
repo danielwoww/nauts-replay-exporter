@@ -131,6 +131,8 @@ measurement works and how well it does: [HOW_IT_WORKS.md](HOW_IT_WORKS.md#camera
 
 ## Matches recorded as two replays
 
+![A double kill from the second part of such a match, exported after the repair](screenshots/replay_repair_clip.jpg)
+
 When the player who records disconnects (or the game crashes) and rejoins, the game writes the match as **two
 replay folders with the same replay ID**: part 1 up to the disconnect, part 2 from the rejoin to the end, both on
 the match clock. The game finds replays by ID and opens one part, so moments in the other part can't be exported:
@@ -206,6 +208,8 @@ clip e Replay_2026_02_14_18_30_00 109775241111111111 60 8 camera=frame frame=66@
 
 Values in `key=value` are URL-encoded (`%20` for a space). Clips of the same replay are exported without
 reloading it. Directives for testing and development: `fix_audio 0` (the game's own sound conversion),
+`fix_angles 0` (the game's own projectile angles), `angle_log 1` / `angle_force <template>` (projectile-angle
+logging and identification),
 `audio_gain G` (level of the sound mix, default 0.7), `dumpaudio <folder>` (raw PCM), `probe 1` (log camera
 values).
 

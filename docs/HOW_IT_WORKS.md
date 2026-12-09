@@ -121,6 +121,28 @@ switch in the Windows volume mixer). Windows remembers that setting, so the DLL 
 instance that crashed or was killed it leaves a marker (`%LOCALAPPDATA%\nautsexport\muted_<pid>.flag`), and
 the next start of the game, exporting or not, unmutes it.
 
+### Projectile angles
+
+![Clunk's missile, aimed down: level in the game's replay (top), along its trail with the fix (bottom)](screenshots/projectile_angles_clunk.jpg)
+
+Replays store the angle of world animations (bullets, rockets, turret shots) as 0..360 degrees in 7 bits
+(`ReplayFormatSettings`, the group at +0x14c), but the game's sprite angles run from -180 to 180. The recorder
+converts the scaled value to an unsigned number and caps it, so every negative angle, which is any shot aimed
+downwards with an unmirrored sprite, is saved as 0 and plays back level. This is in the game's own replay viewer
+too, and the real angle isn't in the file. The positions are, so the DLL hooks the angle lookup of the
+world-animation visualiser (`0x7dcb7b`, a call of the track lookup `0x6b58b0`) and, for a level angle, takes
+the direction of movement instead (sprite angle `atan2(dy, dx)`; mirrored sprites, which are stored as
+`-atan2(dy, -dx)`, were never clamped and are left alone). It only does that for:
+
+* animation templates the replay shows rotating: at least 3 samples, and 80 %, of their non-level angles follow
+  their movement (the DLL scans every record of a replay block once, so the first shots of a clip are fixed too);
+* records that are level for their whole life (at most 2.5 s) while flying in a straight line at constant speed:
+  bullets of kinds that are only ever fired downwards (turrets mounted high). Falling or rising things speed up
+  or curve, and slow-drifting effects live longer, so they keep their angle.
+
+`fix_angles 0` turns it off; `angle_log 1` logs every decision and `angle_force <template>` draws a template at
+90 degrees, to find out which animation it is.
+
 ### Playback speed and encoder flags
 
 * **`speed`**: `applyOptions` resets the playback speed to 1×, so the DLL sets the wanted speed right after

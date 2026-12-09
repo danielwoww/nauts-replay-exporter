@@ -3,8 +3,8 @@
 Turn your **Awesomenauts** replays into clips for montages and highlight reels. Pick moments from a list and export hundreds of them unattended, with the game's own renderer and
 encoder.
 
-Tested on a real collection: **702 multikill clips** exported unattended from 2,211 replays (2019–2026,
-game versions 4.7.2 and 5.0.0 to 5.0.1a), at 1080p 60 fps.
+Tested on a real collection: **707 multikill clips** exported unattended from 2,222 replays (2019–2026,
+game versions 3.2.8, 4.7.2 and 5.0.0 to 5.0.1a), at 1080p 60 fps.
 
 > **Not a programmer?** Download **`Nauts Replay Exporter.exe`** from the
 > [Releases page](https://github.com/danielwoww/nauts-replay-exporter/releases) and follow the
@@ -22,7 +22,8 @@ game versions 4.7.2 and 5.0.0 to 5.0.1a), at 1080p 60 fps.
 
 ### Exporting
 
-* **Old replays:** replays from game version 4.7.2 and newer play on the current game, unchanged.
+* **Old replays:** replays from game version 3.2.8 and newer play on the current game; your replay files
+  aren't changed ([how](docs/OLD_REPLAYS.md)).
 * **Every export option** of the game: camera, fps, resolution, encoder, and all eight HUD checkboxes
   (minimap, chat, top bar, kill messages, music …).
 * **Cameras:** follow a player, the game's automatic director, a fixed position, the whole map, or `frame`:
@@ -52,8 +53,8 @@ game versions 4.7.2 and 5.0.0 to 5.0.1a), at 1080p 60 fps.
 ## Requirements
 
 * Windows 10 or 11.
-* Awesomenauts from Steam, current version (build 423, "Version 5.0.1a"). Replays of versions 4.7.2 (412) and
-  5.0 (414–423) can be exported.
+* Awesomenauts from Steam, current version (build 423, "Version 5.0.1a"). Replays of versions 3.2.8 (317),
+  4.7.2 (412) and 5.0 (414–423) can be exported.
 * About 2 GB of free RAM per game instance that exports.
 
 ## Quick start (command line)

@@ -37,6 +37,11 @@ def _stamp(replay: Replay, t: float | None = None) -> str:
     return name.removeprefix("Replay_")
 
 
+def _refollow(replay: Replay) -> bool:
+    from .splits import is_merge
+    return is_merge(replay.merge)
+
+
 def _mmss(t: float) -> str:
     m, s = divmod(int(t), 60)
     return f"{m:02d}m{s:02d}s"
@@ -58,7 +63,7 @@ def multikill_clips(replays: Iterable[Replay], player: str | None = None, charac
             clips.append(Clip(
                 id=f"{len(clips) + 1:04d}", replay=r.name, replay_id=r.replay_id, start=start,
                 duration=round(end - int(start) + 0.49), player=name, camera=camera, version=r.version,
-                name=f"{_stamp(r, mk.start)}_{mk.label}Kill_{_mmss(mk.start)}", refollow=bool(r.merge),
+                name=f"{_stamp(r, mk.start)}_{mk.label}Kill_{_mmss(mk.start)}", refollow=_refollow(r),
                 meta={"kills": [k.time for k in mk.kills], "victims": [k.victim for k in mk.kills],
                       "label": mk.label, "map": r.map}))
     return clips
@@ -78,7 +83,7 @@ def kill_clips(replays: Iterable[Replay], player: str | None = None, character: 
             clips.append(Clip(
                 id=f"{len(clips) + 1:04d}", replay=r.name, replay_id=r.replay_id, start=start,
                 duration=round(pre + post), player=name, camera=camera, version=r.version,
-                name=f"{_stamp(r, k.time)}_{_mmss(k.time)}_{_safe(what)}", refollow=bool(r.merge),
+                name=f"{_stamp(r, k.time)}_{_mmss(k.time)}_{_safe(what)}", refollow=_refollow(r),
                 meta={"time": k.time, "killer": k.killer, "victim": k.victim, "map": r.map}))
     return clips
 

@@ -60,7 +60,7 @@
  *       speed: playback speed while exporting, e.g. 0.5 = slow motion (0.25 .. 4)
  *       refollow=1: before choosing the player to follow, jump to just before the clip and wait until the replay
  *       is there. For replays merged from two recordings of one match (disconnect + rejoin): the player then
- *       exists twice, and the one chosen at the start of the replay is gone after the gap.
+ *       exists twice, and the one chosen at the start of the replay is gone after the gap. camera=frame too.
  *       (player names with spaces: use %20)
  */
 #define _CRT_SECURE_NO_WARNINGS
@@ -1251,15 +1251,17 @@ static void on_frame(void) {
     }
     case S_FOLLOW: {
         const Clip *c = &g_clips[g_cur];
-        if (c->camera == CAM_FRAME) { g_fk = 0; g_fphase = 0; g_fn = 0; enter(S_FRAME); break; }
-        if (c->camera != CAM_FOLLOW || !c->player[0]) { enter(S_EXPORT); break; }
-        if (c->refollow && g_refollowed != g_cur && c->start > 1.5 && time_dock()) {    /* see refollow= in the header */
+        /* see refollow= in the header; camera=frame looks players up after its jumps, so the first one too */
+        if ((c->camera == CAM_FRAME || (c->camera == CAM_FOLLOW && c->player[0])) &&
+            c->refollow && g_refollowed != g_cur && c->start > 1.5 && time_dock()) {
             *replay_clock() = (float)(c->start - 1.0);
             if (*(unsigned char *)((char *)time_dock() + 0x10)) set_paused(0);
             xlog("refollow: jumping to %.1f before choosing the player", c->start - 1.0);
             enter(S_REFOLLOW);
             break;
         }
+        if (c->camera == CAM_FRAME) { g_fk = 0; g_fphase = 0; g_fn = 0; enter(S_FRAME); break; }
+        if (c->camera != CAM_FOLLOW || !c->player[0]) { enter(S_EXPORT); break; }
         int slot = find_player_slot(c->player, FALSE);
         if (slot < 0) {
             if (elapsed() > 45000) { find_player_slot(c->player, TRUE); fail_clip("player not found in replay"); }

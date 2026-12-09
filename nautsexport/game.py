@@ -17,7 +17,7 @@ DEFAULT_GAME_DIR = Path(r"C:\Program Files (x86)\Steam\steamapps\common\Awesomen
 SUPPORTED_BUILD = 423                     # "Version 5.0.1a": the build the exporter DLL patches
 # replay versions build 423 can play with the exporter: 4.7.2 (412, with the 30-bit player-id switch) and
 # the 5.0 betas .. 5.0.1a (414-423). Older replays (e.g. 317) are not supported.
-PLAYABLE_VERSIONS = frozenset({412, *range(414, 424)})
+PLAYABLE_VERSIONS = frozenset({317, 412, *range(414, 424)})   # 317 (3.2.8): played via a copy with a replay ID (splits.py)
 REPO = Path(__file__).resolve().parent.parent
 # the packaged app (PyInstaller) unpacks its files to sys._MEIPASS
 BUNDLE = Path(getattr(sys, "_MEIPASS", REPO))

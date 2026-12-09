@@ -12,7 +12,7 @@ help. The installed app has the same commands: `"Nauts Replay Exporter.exe" --cl
 | `install` / `uninstall` | put the exporter DLL into the game folder / restore the original |
 | `ffmpeg status\|download\|install\|remove\|custom` | manage the ffmpeg the in-game encoder uses ([FFMPEG.md](FFMPEG.md)) |
 | `server start\|stop\|status` | keep game instances running and feed them jobs ([below](#export-server)) |
-| `repair-splits [ID ...] [--dry-run]` | merge matches recorded as two replays into one playable replay (`export` does it automatically; [below](#matches-recorded-as-two-replays)) |
+| `repair-splits [ID ...] [--dry-run]` | merge matches recorded as two replays into one playable replay, and give 3.2.8 replays a replay ID (`export` does it automatically; [below](#matches-recorded-as-two-replays)) |
 
 `--all-versions` also lists replays of game versions the exporter can't play.
 
@@ -148,12 +148,19 @@ python -m nautsexport repair-splits                  # merge all of them (or giv
 
 A merge writes one new folder per match with a new replay ID: the blocks of both parts, the kill feed of
 both, and a `Replays.info` with both parts' players. The game plays it like a replay with a gap. The original
-folders are not changed. The merges are listed in `Data\Replays
-autsexport_merged.json`; `find` then skips the
-two parts, and clip names stay the same as before (they use the part folder's date). `export` loads clips of
+folders are not changed. The merges are listed in `Data\Replays\nautsexport_merged.json`; `find` then skips
+the two parts, and clip names stay the same as before (they use the part folder's date). `export` loads clips of
 either part from the merged replay, and picks the player to follow only after jumping to the clip
-(`refollow=1`: the player exists once per part, and the one from part 1 is gone after the gap). Pairs where one
+(`refollow=1`: the player exists once per part, and the one from part 1 is gone after the gap; with
+`camera=frame` it jumps there before measuring, for the same reason). Pairs where one
 part is empty (under a second) are skipped; whether the game opens the right part for those is untested.
+
+### Replays without a replay ID (3.2.8)
+
+Replays recorded before version 4 (3.2.8 = version 317) have no replay ID, so the game can't be told to open
+them, although the current game still plays them. `export` writes a copy with a new replay ID next to such a
+replay before it starts the game (the log says so) and lists it in the same file; `repair-splits` does it for all
+of them. Clip names stay the same (the original folder's date), and the original is not changed.
 
 ## Clip lists (JSON)
 

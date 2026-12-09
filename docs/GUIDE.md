@@ -62,7 +62,7 @@ The first tab lists every replay on your PC, newest first:
 
   ![Replays with Ayla](screenshots/replays_ayla.png)
 
-* **playable only** hides replays from game versions the exporter can't play (versions older than 4.7.2).
+* **playable only** hides replays from game versions the exporter can't play (versions older than 3.2.8).
 * Select replays (Ctrl-click or Shift-click selects several), then:
   * **Search moments in selected...** finds highlights in them (see step 4), or
   * **Add whole matches of selected replays to moments** exports complete matches.

@@ -39,7 +39,12 @@ python -m nautsexport export clips.json
   ([Sound](HOW_IT_WORKS.md#sound)).
 * Replays on Steam Workshop maps (`mapModId` ≠ 0 in `Replays.info`, e.g. the brawl map *brawlEscort*) make
   the game wait forever for a download; `iter_replays()` skips them.
-* Versions older than 412 (e.g. 317 / 3.2.8) are not supported.
+* **3.2.8 (version 317) replays** play too: they use an older format (chunk format 27, `Replay_<from>_<to>
+  .blockData` / `.continuousData` files instead of `.b` / `.c`), which build 423 still reads, with 30-bit player
+  ids like 412. They have no `replayID`, so the exporter makes a copy with one first
+  ([USAGE](USAGE.md#replays-without-a-replay-id-328)). Tested on 11 replays from June 2024 and January 2025.
+* Even older versions: build 423 ships `Data\Versions` files for every version from 144 on, so they may play
+  the same way, but none were available to test; `find` only lists 317, 412 and 414–423.
 
 ## Converting the files instead (research tools)
 

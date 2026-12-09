@@ -98,6 +98,12 @@ def cmd_install(args):
 def cmd_repair_splits(args):
     from . import splits as S
     rdir = G.replays_dir(G.game_dir(args.game_dir))
+    noid = [p for p in S.missing_ids(rdir) if not args.ids or p.folder in args.ids]
+    for p in noid:
+        print(f"{p.folder}: no replay ID (recorded before version 4) - "
+              + ("would add a copy with an ID" if args.dry_run else f"copy with an ID: {S.add_replay_id(rdir, p)}"))
+    if noid:
+        print(f"{len(noid)} replays without a replay ID, {'to copy' if args.dry_run else 'copied now'}")
     found = [s for s in S.find_splits(rdir) if not args.ids or s.replay_id in args.ids]
     if not found:
         print("no matches recorded as two replays"); return
@@ -241,7 +247,7 @@ def main(argv=None):
 
     p = sub.add_parser("repair-splits", help="merge matches the game recorded as two replays (disconnect + rejoin) "
                        "into one playable replay; the originals are kept")
-    p.add_argument("ids", nargs="*", help="only these replayIDs (default: all)")
+    p.add_argument("ids", nargs="*", help="only these replayIDs / replay folders (default: all)")
     p.add_argument("--dry-run", action="store_true", help="only list them")
     p.set_defaults(f=cmd_repair_splits)
     sub.add_parser("status", help="show install / ffmpeg status").set_defaults(f=cmd_status)

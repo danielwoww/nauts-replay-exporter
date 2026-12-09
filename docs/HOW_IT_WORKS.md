@@ -18,7 +18,7 @@ close calls need the recorded health and damage data ([analysis/closecall](../an
 
 Normally only the game build that recorded a replay can play it back (`version` in `Replays.info`). Build
 423 plays the earlier 5.0 builds (414–422; it ships their data in `Data\Versions`), and with the exporter's
-help also 4.7.2 (version 412) replays: see [OLD_REPLAYS.md](OLD_REPLAYS.md).
+help also 4.7.2 (version 412) and 3.2.8 (version 317) replays: see [OLD_REPLAYS.md](OLD_REPLAYS.md).
 
 ## The in-game encoder
 

@@ -6,8 +6,6 @@ encoder.
 Tested on a real collection: **702 multikill clips** exported unattended from 2,211 replays (2019–2026,
 game versions 4.7.2 and 5.0.0 to 5.0.1a), at 1080p 60 fps.
 
-![Stills from exported triple kills](docs/screenshots/exported_clips.jpg)
-
 > **Not a programmer?** Download **`Nauts Replay Exporter.exe`** from the
 > [Releases page](https://github.com/danielwoww/nauts-replay-exporter/releases) and follow the
 > **[step-by-step guide](docs/GUIDE.md)**. No Python or command line needed.

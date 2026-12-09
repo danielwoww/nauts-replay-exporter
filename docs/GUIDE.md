@@ -1,9 +1,4 @@
-# Guide: Nauts Replay Exporter for everyone
-
-This guide is for people who just want their Awesomenauts highlights as video files: no command line,
-no Python, no programming. You download one app, click through a short setup, pick your moments and
-press **Export**.
-
+# Guide: Nauts Replay Exporter
 > Nauts Replay Exporter is an unofficial fan-made tool. It uses the game's own "export replay to video"
 > feature, just automated. It never touches online play, and the game keeps working normally.
 

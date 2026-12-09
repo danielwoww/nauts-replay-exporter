@@ -43,9 +43,8 @@ not read new replays.
   `--uninstall` (`setup_app.py`).
 * `--cli <command>` runs the command-line tool, `--closecall extract|analyze ...` the close-call script
   (used by the close-call buttons).
-* The window icon is taken from the user's own `Awesomenauts.exe` at run time and cached in
-  `%LOCALAPPDATA%\nautsexport\game_icon.ico`; the app ships no game artwork. `installer\app.ico` is a
-  generic icon for the exe file itself.
+* `installer\app.ico` is the app's icon: of the exe file, and (bundled into the app) of its window and
+  taskbar button. The app ships no game artwork.
 
 ## How the pieces work
 

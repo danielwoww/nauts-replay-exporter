@@ -319,74 +319,8 @@ def welcome_install(root: tk.Tk, version: str) -> bool:
     return True
 
 
-# ---------------------------------------------------------------- the game's own icon (read from the user's install)
-def game_icon(game: Path | None) -> Path | None:
-    """Build an .ico from the icon resources of the user's Awesomenauts.exe (cached in %LOCALAPPDATA%); the
-    app uses it for its window and taskbar button. Nothing of the game is shipped with this tool."""
-    if not game or not (Path(game) / "Awesomenauts.exe").exists():
-        return None
-    out = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "nautsexport" / "game_icon.ico"
-    if out.exists() and out.stat().st_size > 0:
-        return out
-    try:
-        data = _exe_icon(Path(game) / "Awesomenauts.exe")
-    except OSError:
-        data = None
-    if not data:
-        return None
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_bytes(data)
-    return out
-
-
-def _exe_icon(exe: Path) -> bytes | None:
-    """The first icon group of an exe as .ico file bytes (Win32 resource API)."""
-    import ctypes
-    import struct
-    from ctypes import wintypes
-    k = ctypes.WinDLL("kernel32", use_last_error=True)
-    k.LoadLibraryExW.restype = wintypes.HMODULE
-    k.FindResourceW.restype = wintypes.HRSRC
-    k.FindResourceW.argtypes = [wintypes.HMODULE, ctypes.c_void_p, ctypes.c_void_p]
-    k.LoadResource.restype = wintypes.HGLOBAL
-    k.LoadResource.argtypes = [wintypes.HMODULE, wintypes.HRSRC]
-    k.LockResource.restype = ctypes.c_void_p
-    k.LockResource.argtypes = [wintypes.HGLOBAL]
-    k.SizeofResource.argtypes = [wintypes.HMODULE, wintypes.HRSRC]
-    k.EnumResourceNamesW.argtypes = [wintypes.HMODULE, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
-    k.FreeLibrary.argtypes = [wintypes.HMODULE]
-    mod = k.LoadLibraryExW(str(exe), None, 0x2)                 # LOAD_LIBRARY_AS_DATAFILE
-    if not mod:
-        return None
-    try:
-        names = []
-        cb_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HMODULE, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)
-        cb = cb_type(lambda h, t, name, p: names.append(name) or False)
-        k.EnumResourceNamesW(mod, 14, cb, None)                 # RT_GROUP_ICON
-        if not names:
-            return None
-
-        def res(name, rtype):
-            h = k.FindResourceW(mod, name, rtype)
-            if not h:
-                return None
-            return ctypes.string_at(k.LockResource(k.LoadResource(mod, h)), k.SizeofResource(mod, h))
-        grp = res(names[0], 14)
-        if not grp:
-            return None
-        _, _, count = struct.unpack_from("<HHH", grp, 0)
-        entries, images = [], []
-        for i in range(count):
-            w, h, colors, _, planes, bits, size, rid = struct.unpack_from("<BBBBHHIH", grp, 6 + i * 14)
-            img = res(rid, 3)                                    # RT_ICON
-            if img:
-                entries.append((w, h, colors, planes, bits))
-                images.append(img)
-        offset = 6 + 16 * len(images)
-        out = struct.pack("<HHH", 0, 1, len(images))
-        for (w, h, colors, planes, bits), img in zip(entries, images):
-            out += struct.pack("<BBBBHHII", w, h, colors, 0, planes, bits, len(img), offset)
-            offset += len(img)
-        return out + b"".join(images)
-    finally:
-        k.FreeLibrary(mod)
+# ---------------------------------------------------------------- the app's icon
+def app_icon() -> Path | None:
+    """The app's own icon (installer/app.ico, bundled into the one-file app) for its window and taskbar button."""
+    ico = G.BUNDLE / "installer" / "app.ico"
+    return ico if ico.exists() else None

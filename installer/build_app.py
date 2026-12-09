@@ -26,7 +26,8 @@ def main() -> int:
     sep = ";"   # PyInstaller --add-data separator on Windows
     data = [(dll, "exporter"),
             (REPO / "analysis" / "closecall" / "closecall.py", "analysis/closecall"),
-            (REPO / "analysis" / "closecall" / "names_423.json", "analysis/closecall")]
+            (REPO / "analysis" / "closecall" / "names_423.json", "analysis/closecall"),
+            (REPO / "installer" / "app.ico", "installer")]
     cmd = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile", "--windowed",
            "--name", NAME, "--icon", str(REPO / "installer" / "app.ico"),
            "--paths", str(REPO), "--paths", str(REPO / "gui"),

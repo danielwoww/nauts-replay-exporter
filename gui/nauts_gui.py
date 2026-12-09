@@ -249,7 +249,7 @@ class App:
         self._poll()
         self._server_tick()
         self.n_tips = TIPS.apply(self, tip)       # hover explanations on every setting
-        self.set_game_icon()
+        self.set_app_icon()
         self.setup_win = None
         self.auto_setup = load_on_start          # open the setup window if something is missing (first status)
         self.refresh_status()
@@ -339,10 +339,10 @@ class App:
             self.game_var.set(d)
             self.apply_game_dir()
 
-    def set_game_icon(self):
-        """Window/taskbar icon: the icon of the user's own Awesomenauts.exe (not shipped with this tool)."""
+    def set_app_icon(self):
+        """Window/taskbar icon: the app's own icon (installer/app.ico)."""
         try:
-            ico = SA.game_icon(self.game)
+            ico = SA.app_icon()
             if ico:
                 self.root.iconbitmap(default=str(ico))
         except Exception:                                   # noqa: BLE001 - cosmetic only
@@ -350,7 +350,6 @@ class App:
 
     def apply_game_dir(self):
         self.game = C.find_game(self.game_var.get().strip())
-        self.set_game_icon()
         if not self.game:
             self.error(f"Awesomenauts.exe not found in {self.game_var.get()}")
         self.refresh_status()

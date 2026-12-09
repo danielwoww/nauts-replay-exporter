@@ -1,21 +1,33 @@
 # Nauts Replay Exporter
 
-Turn **Awesomenauts** replays into video clips automatically. The exporter uses the game's own replay
-renderer and video encoder, so the videos look exactly like the in-game *Export replay to video file*
-feature. The difference is that you pick moments (multikills, kills, close calls …) from a list and export
-hundreds of them unattended, instead of clicking through the replay viewer for each one.
+Turn your **Awesomenauts** replays into clips for montages and highlight reels. Pick the moments you want
+(multikills, kills, close calls …) from a list, and the exporter records hundreds of them unattended,
+instead of you clicking through the replay viewer for each one. It uses the game's own replay renderer and
+video encoder, so the clips look exactly like the in-game *Export replay to video file* feature, minus some
+of its bugs.
+
+Tested on a real collection: **702 multikill clips** exported unattended from 2,211 replays (2019–2026), at
+1080p 60 fps.
+
+![Stills from exported triple kills](docs/screenshots/exported_clips.jpg)
 
 > **Not a programmer?** Download **`Nauts Replay Exporter.exe`** from the
 > [Releases page](https://github.com/danielwoww/nauts-replay-exporter/releases) and follow the
 > **[step-by-step guide](docs/GUIDE.md)**. No Python or command line needed.
-
-![The Moments tab](docs/screenshots/moments.png)
+>
+> ![The Moments tab of the app](docs/screenshots/moments.png)
 
 ## Features
 
-* **Find moments** in your replays: multikills, kills, deaths, first bloods, killing sprees, and close calls
-  (kills that took just enough damage, kills at low HP, skillshot kills), read from the replay data.
-  Reading replays for close calls needs the [source setup](docs/INSTALL.md) with Frida.
+### Finding moments
+
+* **From the replay data:** multikills, kills, deaths, first bloods, killing sprees, and close calls (kills
+  that took just enough damage, kills at low HP, skillshot kills). Reading replays for close calls needs the
+  [source setup](docs/INSTALL.md) with Frida.
+
+### Exporting
+
+* **Old replays:** replays from game version 4.7.2 and newer play on the current game, unchanged.
 * **Every export option** of the game: camera, fps, resolution, encoder, and all eight HUD checkboxes
   (minimap, chat, top bar, kill messages, music …).
 * **Cameras:** follow a player, the game's automatic director, a fixed position, the whole map, or `frame`:
@@ -25,17 +37,22 @@ hundreds of them unattended, instead of clicking through the replay viewer for e
   side, and an export server keeps them running between batches.
 * **Runs in the background:** your mouse and keyboard are never used, the game window can be small,
   hidden or muted (the videos keep their sound), and Steam doesn't have to be running.
-* **Old replays:** replays from game version 4.7.2 and newer play on the current game, unchanged.
-* **Projectiles aimed down are drawn right:** replays draw shots aimed downwards (Clunk's missiles, Raelyn's
-  and Penny's shots, Derpl's turret mode, turret shots ...) level, because the replay format can't store their
-  angle. The exporter works the angle out from how the shot moves, so the videos show it pointing the right way
-  ([how](docs/HOW_IT_WORKS.md#projectile-angles)):
-  ![Before / after](docs/screenshots/projectile_angles_clunk.jpg)
-* **Automatic replay repair:** when you disconnected or crashed and rejoined, the game saves the match as two
-  replays that it can't play past the disconnect ("no further data for this replay"). The exporter merges the
-  two parts into one playable replay and exports those moments too; your original replays stay as they are
-  ([how](docs/USAGE.md#matches-recorded-as-two-replays)).
 * **Desktop app** with an installer, or a command-line tool and Python library for scripting.
+
+### Fixes for the game's replay bugs
+
+* **Projectiles aimed down are drawn right:** the game's replays draw shots aimed downwards (Clunk's
+  missiles, Raelyn's and Penny's shots, Derpl's turret mode, turret shots …) level, because the replay
+  format can't store their angle. The exporter works the angle out from how each shot moves
+  ([how](docs/HOW_IT_WORKS.md#projectile-angles)).
+* **Matches you disconnected from:** when you disconnected or crashed and rejoined, the game saves the match
+  as two replays and can only play the first part ("no further data for this replay"). The exporter merges
+  the two parts into one playable replay, so the moments after the rejoin export too
+  ([how](docs/USAGE.md#matches-recorded-as-two-replays)).
+* **Clean sound:** the game's recorded sound crackles on loud moments, and some sounds of old replays play
+  as noise; the exporter limits the one and silences the other ([how](docs/HOW_IT_WORKS.md#sound)).
+
+![Clunk's missile aimed down: level in the game's replay (top), along its trail with the fix (bottom)](docs/screenshots/projectile_angles_clunk.jpg)
 
 ## Requirements
 
@@ -95,8 +112,9 @@ This is an unofficial fan project. It is not affiliated with or endorsed by Roni
 Awesomenauts. It contains no game files: it works with your own installed copy of the game.
 
 The exporter changes the game only in memory and only when it is started for an export; normal play,
-including online play, is untouched. Your replays and save game are never modified. Use it at your own
-risk.
+including online play, is untouched. Your replays and save game are never modified: to repair a match
+that was saved as two replays, the exporter writes a merged copy next to them and keeps both originals.
+Use it at your own risk.
 
 ## License
 

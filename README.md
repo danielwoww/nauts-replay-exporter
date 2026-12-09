@@ -1,7 +1,6 @@
 # Nauts Replay Exporter
 
-Turn your **Awesomenauts** replays into clips for montages and highlight reels. Pick moments (multikills,
-kills, close calls …) from a list and export hundreds of them unattended, with the game's own renderer and
+Turn your **Awesomenauts** replays into clips for montages and highlight reels. Pick moments from a list and export hundreds of them unattended, with the game's own renderer and
 encoder.
 
 Tested on a real collection: **702 multikill clips** exported unattended from 2,211 replays (2019–2026,
@@ -107,8 +106,7 @@ docs/         documentation
 ## Disclaimer
 
 This is an unofficial fan project. It is not affiliated with or endorsed by Ronimo Games, the makers of
-Awesomenauts, or Atari, which has owned the game since 2023. It contains no game files: it works with your own
-installed copy of the game.
+Awesomenauts, or Atari. It contains no game files: it works with your own installed copy of the game.
 
 The exporter changes the game only in memory and only when it is started for an export; normal play,
 including online play, is untouched. Your replays and save game are never modified: to repair a match
@@ -118,4 +116,4 @@ Use it at your own risk.
 ## License
 
 MIT, see [LICENSE](LICENSE). The licence covers this project's own code and docs only; Awesomenauts and its
-assets belong to Atari, which acquired them from Ronimo Games in 2023.
+assets belong to Atari.

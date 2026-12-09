@@ -1,13 +1,11 @@
 # Nauts Replay Exporter
 
-Turn your **Awesomenauts** replays into clips for montages and highlight reels. Pick the moments you want
-(multikills, kills, close calls …) from a list, and the exporter records hundreds of them unattended,
-instead of you clicking through the replay viewer for each one. It uses the game's own replay renderer and
-video encoder, so the clips look exactly like the in-game *Export replay to video file* feature, minus some
-of its bugs.
+Turn your **Awesomenauts** replays into clips for montages and highlight reels. Pick moments (multikills,
+kills, close calls …) from a list and export hundreds of them unattended, with the game's own renderer and
+encoder.
 
-Tested on a real collection: **702 multikill clips** exported unattended from 2,211 replays (2019–2026), at
-1080p 60 fps.
+Tested on a real collection: **702 multikill clips** exported unattended from 2,211 replays (2019–2026,
+game versions 4.7.2 and 5.0.0 to 5.0.1a), at 1080p 60 fps.
 
 ![Stills from exported triple kills](docs/screenshots/exported_clips.jpg)
 
@@ -22,8 +20,8 @@ Tested on a real collection: **702 multikill clips** exported unattended from 2,
 ### Finding moments
 
 * **From the replay data:** multikills, kills, deaths, first bloods, killing sprees, and close calls (kills
-  that took just enough damage, kills at low HP, skillshot kills). Reading replays for close calls needs the
-  [source setup](docs/INSTALL.md) with Frida.
+  that took just enough damage, kills at low HP, skillshot kills), read from the health and damage data
+  recorded inside the replays.
 
 ### Exporting
 
@@ -109,7 +107,8 @@ docs/         documentation
 ## Disclaimer
 
 This is an unofficial fan project. It is not affiliated with or endorsed by Ronimo Games, the makers of
-Awesomenauts. It contains no game files: it works with your own installed copy of the game.
+Awesomenauts, or Atari, which has owned the game since 2023. It contains no game files: it works with your own
+installed copy of the game.
 
 The exporter changes the game only in memory and only when it is started for an export; normal play,
 including online play, is untouched. Your replays and save game are never modified: to repair a match
@@ -119,4 +118,4 @@ Use it at your own risk.
 ## License
 
 MIT, see [LICENSE](LICENSE). The licence covers this project's own code and docs only; Awesomenauts and its
-assets belong to Ronimo Games.
+assets belong to Atari, which acquired them from Ronimo Games in 2023.

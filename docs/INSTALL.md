@@ -80,7 +80,7 @@ python installer\build_app.py
 ```
 
 The result is `dist\Nauts Replay Exporter.exe`: the GUI, the package, the exporter DLL and the close-call
-script in one file (without frida). See [gui/README.md](../gui/README.md#packaged-app) for what it does
+script in one file, with Frida (about 70 MB). Building it needs `pip install frida`. See [gui/README.md](../gui/README.md#packaged-app) for what it does
 when started.
 
 ## Removing everything

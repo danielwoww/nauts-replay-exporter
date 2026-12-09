@@ -35,8 +35,8 @@ python gui\tests\e2e_export.py --out C:\temp\gui_test_out
 ## Packaged app
 
 `installer\build_app.py` builds `dist\Nauts Replay Exporter.exe` with PyInstaller: the GUI, the package, the
-exporter DLL and `closecall.py` in one file. Frida is left out, so the app can analyse close-call records but
-not read new replays.
+exporter DLL, `closecall.py` with its Frida script, and Frida itself in one file, so the app can read new
+replays for close calls too.
 
 * Started from anywhere except `%LOCALAPPDATA%\Programs\Nauts Replay Exporter`, it offers to install itself
   there, with Start-menu and desktop shortcuts and an *Installed apps* entry whose Uninstall runs

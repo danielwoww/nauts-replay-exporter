@@ -6,7 +6,7 @@ and Evil Eye (skillshot) kills. The rules are made for Ayla; other characters wo
 rules.
 
 The desktop app runs this for you (*Find close calls* in the Moments tab, see
-[GUIDE.md](../../docs/GUIDE.md#close-calls)). From the command line:
+[GUIDE.md](../../docs/GUIDE.md#close-calls)); the app includes Frida. From the command line:
 
 ```text
 pip install frida

@@ -95,13 +95,12 @@ The first tab lists every replay on your PC, newest first:
 ### Close calls
 
 The middle section finds special kills: kills where your last hit was **just enough**, kills you made at
-**low HP**, and **skillshot** finishers (Ayla's Evil Eye). These come from the health and damage data
+**low HP**, and **skillshot** finishers. These come from the health and damage data
 recorded inside the replays, not from the kill feed, so a replay has to be "read" once before it can be
 searched.
 
-> **Note:** reading replays needs an extra component (Frida) that the downloadable app doesn't include.
-> The app says so under **Find close calls**, and then only searches replays that were already read. To
-> read replays, run the app from source with `pip install frida` (see [INSTALL.md](INSTALL.md)).
+> **Note:** reading takes about 30 seconds per replay (the game is started in the background to read
+> them); a replay is read only once, after that searching it takes no time.
 
 1. Choose which replays: **all filtered replays**, or select one or a few matches in tab 1 and choose
    **replays selected in tab 1**.
@@ -153,6 +152,7 @@ keeps the game open between exports so it doesn't have to start each time.
 | "No further data for this replay" in the game | You disconnected or crashed in that match and rejoined, so the game saved it as two replays. The exporter repairs this by itself when it exports (the **Log** says "recorded as two replays - merged"). |
 | The export stops or a clip fails | Check the **Log**. Click **Re-export failed/dialog clips** to try only those again. |
 | No sound in the game while exporting | That's **mute game sound**, which is on purpose. The videos have sound. Your normal game sound comes back automatically. |
+| Your antivirus warns about the app | The app includes Frida, the component that reads replays for close calls by looking into the game's memory. Some antivirus programs flag Frida for that reason. The app only uses it on Awesomenauts; you can allow the app, or download the [source](INSTALL.md) instead. |
 | Videos are huge `.mpeg` files | ffmpeg isn't set up yet. Open **Setup...** and click **Download ffmpeg**. |
 | The game updated and exports stopped working | The exporter is made for game version 5.0.1a. Look for a newer version of this app on the Releases page. |
 

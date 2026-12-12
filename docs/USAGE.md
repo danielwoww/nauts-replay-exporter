@@ -249,9 +249,17 @@ settings.flags.update(topbar=False, music=False)
 nx.export(clips, settings)
 ```
 
-Close calls come from a separate analysis step; see
-[analysis/closecall](../analysis/closecall/README.md) for the commands and
-`nx.finders.closecall_clips(...)`.
+To inspect a match without launching the game, use the [offline reader](../analysis/closecall/README.md).
+
+```python
+report = nx.match_report(rep)
+print(report["winner"], report["players"])
+shots = [m for m in report["moments"] if "skillshot_kill" in m["kinds"]]
+clips = nx.finders.moment_clips(shots, rep.folder.parent, kinds=("skillshot_kill",))
+```
+
+For several matches, run `python analysis/closecall/closecall.py analyze --all-players --skillshots -o shots.json`.
+Load that list with `nx.finders.closecall_clips` or the GUI's **Open results…**.
 
 ## Examples
 

@@ -32,6 +32,7 @@ from nautsexport import server as S                        # noqa: E402
 from nautsexport.replays import DISPLAY_NAMES, display_name  # noqa: E402
 
 import core as C                                           # noqa: E402
+from nautsexport import match_report, finders              # noqa: E402
 import setup_app as SA                                     # noqa: E402
 import tips as TIPS                                        # noqa: E402
 from nautsexport import __version__                        # noqa: E402
@@ -159,7 +160,7 @@ class SortableTree(ttk.Frame):
     def _fill_more(self) -> None:
         chunk, self._pending = self._pending[:INSERT_CHUNK], self._pending[INSERT_CHUNK:]
         for iid in chunk:
-            self.tree.insert("", "end", iid=iid, values=self._values(iid))
+            self.tree.insert("", "end", iid=iid, values=self._values(iid), tags=self.rows[iid].get("_tags", ()))
         self._fill_job = self.after(1, self._fill_more) if self._pending else None
 
     def flush(self) -> None:
@@ -220,6 +221,10 @@ class App:
         root.title(f"{SA.APP_NAME} {__version__} (unofficial Awesomenauts replay exporter)")
         root.geometry("1360x880")
         root.minsize(1000, 640)
+        style = ttk.Style(root)
+        style.configure("Treeview", rowheight=24)
+        style.configure("Treeview.Heading", font="TkHeadingFont")
+        style.configure("TNotebook.Tab", padding=(9, 4))
 
         self.game: Path | None = C.find_game(game_path)
         self.replays = []                      # every replay (all versions)
@@ -413,17 +418,20 @@ class App:
         t = self.tab_replays
         f = ttk.LabelFrame(t, text="Filter", padding=4)
         f.pack(fill="x", padx=4, pady=4)
-        self.f_player = tk.StringVar(); self.f_char = tk.StringVar(); self.f_char_any = tk.BooleanVar()
+        self.f_player = tk.StringVar(); self.f_char = tk.StringVar(); self.f_char_any = tk.BooleanVar(value=True)
         self.f_map = tk.StringVar(); self.f_from = tk.StringVar(); self.f_to = tk.StringVar()
         self.f_version = tk.StringVar(); self.f_playable = tk.BooleanVar(value=True)
         r0 = ttk.Frame(f); r0.pack(fill="x")
         ttk.Label(r0, text="Player name contains").pack(side="left")
-        e = ttk.Entry(r0, textvariable=self.f_player, width=18); e.pack(side="left", padx=(2, 10))
+        e = self.rep_player = ttk.Combobox(r0, textvariable=self.f_player, width=20)
+        e.pack(side="left", padx=(2, 10))
+        e.bind("<<ComboboxSelected>>", lambda ev: self.apply_filter())
         e.bind("<Return>", lambda ev: self.apply_filter())
         ttk.Label(r0, text="Character").pack(side="left")
         self.cb_char = ttk.Combobox(r0, textvariable=self.f_char, width=22)
         self.cb_char.pack(side="left", padx=2)
-        ttk.Checkbutton(r0, text="played by anyone", variable=self.f_char_any).pack(side="left", padx=(0, 10))
+        ttk.Checkbutton(r0, text="played by anyone", variable=self.f_char_any,
+                        command=self.apply_filter).pack(side="left", padx=(0, 10))
         ttk.Label(r0, text="Map").pack(side="left")
         self.cb_map = ttk.Combobox(r0, textvariable=self.f_map, width=14, state="readonly")
         self.cb_map.pack(side="left", padx=(2, 10))
@@ -447,17 +455,149 @@ class App:
         self.rep_count.pack(side="left")
         self.rep_progress = ttk.Progressbar(g, length=240, mode="determinate")
         self.rep_progress.pack(side="right")
-        ttk.Button(g, text="Add whole matches of selected replays to moments",
+        ttk.Button(g, text="Add whole matches",
                    command=self.add_matches_selected_replays).pack(side="right", padx=8)
-        ttk.Button(g, text="Search moments in selected...", command=self.goto_search_selected).pack(side="right")
+        ttk.Button(g, text="Explore selected…", command=self.goto_search_selected).pack(side="right")
 
-        self.rep_tree = SortableTree(t, C.REPLAY_COLUMNS,
+        panes = ttk.Panedwindow(t, orient="vertical")
+        panes.pack(fill="both", expand=True, padx=4, pady=4)
+        self.rep_tree = SortableTree(panes, C.REPLAY_COLUMNS, height=8,
                                      headings={"player": "Local player", "character": "Character"},
                                      widths={"date": 130, "map": 110, "length": 60, "version": 60, "player": 180,
                                              "character": 100, "playable": 60})
-        self.rep_tree.pack(fill="both", expand=True, padx=4, pady=4)
+        panes.add(self.rep_tree, weight=3)
+        self._build_scoreboard(panes)
+        self.rep_tree.tree.bind("<<TreeviewSelect>>", self._match_selected)
+
+    def _build_scoreboard(self, panes):
+        frame = ttk.Frame(panes)
+        panes.add(frame, weight=2)
+        bar = ttk.Frame(frame, padding=(2, 5))
+        bar.pack(fill="x")
+        self.score_title = ttk.Label(bar, font="TkHeadingFont")
+        self.score_title.pack(side="left")
+        self.score_buttons = []
+        for label, mode in (("Player kills", "player"), ("Character kills", "character"),
+                            ("All match kills", "match"), ("Filter library", "library")):
+            button = ttk.Button(bar, text=label, command=lambda mode=mode: self.explore_match(mode))
+            button.pack(side="right", padx=2)
+            self.score_buttons.append(button)
+        self.score = SortableTree(frame, C.SCORE_COLUMNS, height=7,
+                                  headings={"kd": "K/D", "damage": "Damage dealt", "taken": "Taken",
+                                            "earned": "Solar earned", "skillshots": "Skillshot kills"},
+                                  widths=dict(team=54, player=185, character=125, kills=46, deaths=54,
+                                              kd=55, damage=104, taken=72, healing=64, earned=90, skillshots=95))
+        self.score.tree.configure(selectmode="browse")
+        self.score.tree.tag_configure("Red", background="#fcebec", foreground="#722535")
+        self.score.tree.tag_configure("Blue", background="#e8f2ff", foreground="#163f73")
+        self.score.tree.bind("<Double-1>", lambda e: self.explore_match("player")
+                             if self.score.tree.identify_row(e.y) else None)
+        self.score.tree.bind("<Return>", lambda e: self.explore_match("player"))
+        self.score.tree.bind("<<TreeviewSelect>>", lambda e: self._score_actions())
+        self.score_note = ttk.Label(frame, padding=(4, 3))
+        self.score_note.pack(side="bottom", fill="x")
+        self.score.pack(fill="both", expand=True)
+        self._reports = {}
+        self._score_generation = 0
+        self._score_job = None
+        self._match_selected(clear=True)
+
+    def _score_actions(self):
+        for i, button in enumerate(self.score_buttons):
+            enabled = self.report and (i == 2 or self.score.selection())
+            button.configure(state="normal" if enabled else "disabled")
+
+    def _match_selected(self, event=None, clear=False):
+        self._score_generation += 1
+        generation = self._score_generation
+        if self._score_job is not None:
+            self.root.after_cancel(self._score_job)
+            self._score_job = None
+        self.report = None
+        self.score.set_rows([])
+        self._score_actions()
+        self.score_note.configure(text="Select a player to explore their kills and finishing abilities.")
+        selected = [] if clear else self.selected_replays()
+        if len(selected) != 1:
+            self.score_title.configure(text="Select one replay for the scoreboard")
+            return
+        rep = selected[0]
+        if not C.closecall_readable(rep):
+            self.score_title.configure(text="Unsupported replay version")
+            return
+        if rep.name in self._reports:
+            self._show_report(generation, self._reports[rep.name])
+            return
+        self.score_title.configure(text="Reading match…")
+
+        def work():
+            try:
+                report = match_report(rep)
+            except Exception as exc:
+                self.post(self._show_report, generation, None, str(exc))
+            else:
+                self.post(self._show_report, generation, report)
+
+        def start():
+            self._score_job = None
+            self.bg(work, name="scoreboard")
+
+        self._score_job = self.root.after(180, start)
+
+    def _show_report(self, generation, report, error=""):
+        if generation != self._score_generation:
+            return
+        if report is None:
+            self.score_title.configure(text="Could not read match")
+            self.score_note.configure(text=error)
+            return
+        if len(self._reports) >= 16 and report["replay"] not in self._reports:
+            self._reports.pop(next(iter(self._reports)))
+        self._reports[report["replay"]] = self.report = report
+        winner = C.TEAM_NAMES.get(report["winner"], "Undetermined")
+        red, blue = (sum(m["killer_team"] == team for m in report["moments"]) for team in (0, 1))
+        title = f"Winner   {winner}     ·     Player kills    Red  {red}   /   Blue  {blue}"
+        self.score_title.configure(text=title)
+        note = "Last recorded totals    ·    — unavailable    ·    ∞ no deaths    ·    * player kill feed only"
+        if not report["complete_counters"]:
+            note += "    ·    Incomplete counters"
+        self.score_note.configure(text=note)
+        rows = [(str(i), C.score_row(p)) for i, p in enumerate(report["players"])]
+        rows.sort(key=lambda pair: (pair[1]["team"] != "Red", -pair[1].get("_sort", {}).get("damage", 0)))
+        for key, row in rows:
+            row["_tags"] = (row["team"],)
+        self.score.set_rows(rows)
+        self._score_actions()
+
+    def explore_match(self, mode):
+        if not self.report or (mode != "match" and not self.score.selection()):
+            return
+        self.reset_kill_filters()
+        if mode != "match":
+            player = self.report["players"][int(self.score.selection()[0])]
+            self.cc_char.set(display_name(player["character"]))
+            if mode in ("player", "library"):
+                name = player["recorded_name"]
+                actual = next((m["killer"] for m in self.report["moments"]
+                               if m["killer"].strip().casefold() == name), player["name"])
+                self.cc_player.set(actual)
+                self.cc_team.set(C.TEAM_NAMES.get(player["team"], ""))
+                if mode == "library":
+                    self.f_player.set(player["name"])
+                    self.f_char.set(self.cc_char.get())
+                    self.cc_team.set("")
+                    self.mq_scope.set("filtered")
+                    self.apply_filter()
+                    self.set_msg("Library filtered by player and character. Open Moments and choose Find kills.")
+                    return
+        self.goto_search_selected()
+        self.cc_path.set("")
+        self._use_records(self.report["moments"], {self.report["replay"]})
 
     def load_replays(self):
+        self._match_selected(clear=True)
+        self._reports.clear()
+        self.cc_records = None
         self.load_gen += 1
         gen = self.load_gen
         self.replays, self.filtered = [], []
@@ -493,19 +633,24 @@ class App:
             return
         self.replays = rs
         self.by_name = {r.name: r for r in rs}
+        players = [""] + sorted({p.name for r in rs for p in r.players if p.name}, key=str.casefold)
+        self.rep_player.configure(values=players)
+        self.mq_player_cb.configure(values=players)
+        self.cc_player_cb.configure(values=players)
         d = C.distinct(rs)
         self.cb_map.config(values=[""] + d["maps"])
         self.cb_version.config(values=[""] + [str(v) for v in d["versions"]])
         labels = [""] + sorted(C.character_label(c) for c in d["classes"])
         self.cb_char.config(values=labels)
         self.mq_char_cb.config(values=labels)
+        self.cc_char_cb.config(values=labels)
         n_play = sum(1 for r in rs if C.playable(r))
         self.st_replays.config(text=f"replays: {len(rs)} ({n_play} playable)")
         self.apply_filter()
 
     def current_filter(self) -> C.ReplayFilter:
         return C.ReplayFilter(player=self.f_player.get(), character=self.f_char.get(),
-                              character_anyone=self.f_char_any.get(), map=self.f_map.get(),
+                              character_anyone=self.f_char_any.get() and not self.f_player.get().strip(), map=self.f_map.get(),
                               date_from=self.f_from.get(), date_to=self.f_to.get(), version=self.f_version.get(),
                               playable_only=self.f_playable.get())
 
@@ -514,6 +659,7 @@ class App:
             self.filtered = C.filter_replays(self.replays, self.current_filter())
         except C.GuiError as e:
             self.error(str(e)); return
+        self._match_selected(clear=True)
         self.rep_tree.set_rows([(r.name, C.replay_row(r)) for r in self.filtered])
         if self.rep_tree.sort_col is None:
             self.rep_tree.sort_by("date", rev=True)
@@ -522,7 +668,7 @@ class App:
     def reset_filter(self):
         for v in (self.f_player, self.f_char, self.f_map, self.f_from, self.f_to, self.f_version):
             v.set("")
-        self.f_char_any.set(False); self.f_playable.set(True)
+        self.f_char_any.set(True); self.f_playable.set(True)
         self.apply_filter()
 
     def selected_replays(self):
@@ -530,6 +676,7 @@ class App:
 
     def goto_search_selected(self):
         self.mq_scope.set("selected")
+        self.search_modes.select(self.kill_tab)
         self.nb.select(self.tab_moments)
 
     def add_matches_selected_replays(self):
@@ -543,8 +690,20 @@ class App:
     # ================================================================ tab 2: moments
     def _build_moments_tab(self):
         t = self.tab_moments
-        f = ttk.LabelFrame(t, text="Find moments (no game needed)", padding=4)
-        f.pack(fill="x", padx=4, pady=4)
+        scope = ttk.Frame(t, padding=(5, 4))
+        scope.pack(fill="x")
+        self.mq_scope = tk.StringVar(value="filtered")
+        ttk.Label(scope, text="Search in", font="TkHeadingFont").pack(side="left", padx=(0, 8))
+        ttk.Radiobutton(scope, text="Filtered replays", value="filtered", variable=self.mq_scope).pack(side="left")
+        ttk.Radiobutton(scope, text="Selected replays", value="selected", variable=self.mq_scope).pack(side="left", padx=8)
+        self.mq_append = tk.BooleanVar(value=False)
+        ttk.Checkbutton(scope, text="Append to existing clips", variable=self.mq_append).pack(side="right")
+        self.search_modes = ttk.Notebook(t)
+        self.search_modes.pack(fill="x", padx=4, pady=(0, 5))
+        self.kill_tab = ttk.Frame(self.search_modes, padding=5)
+        f = ttk.Frame(self.search_modes, padding=5)
+        self.search_modes.add(self.kill_tab, text="  Kills & abilities  ")
+        self.search_modes.add(f, text="  Multikills, deaths & announcements  ")
         self.mq_kinds = {k: tk.BooleanVar(value=(k == "multikills")) for k in C.KINDS}
         r0 = ttk.Frame(f); r0.pack(fill="x")
         ttk.Label(r0, text="Find:").pack(side="left")
@@ -557,7 +716,8 @@ class App:
         self.mq_min = tk.IntVar(value=2); self.mq_window = tk.DoubleVar(value=5.0)
         self.mq_pre = tk.DoubleVar(value=8.0); self.mq_post = tk.DoubleVar(value=4.0)
         ttk.Label(r1, text="Track player").pack(side="left")
-        ttk.Entry(r1, textvariable=self.mq_player, width=16).pack(side="left", padx=(2, 2))
+        self.mq_player_cb = ttk.Combobox(r1, textvariable=self.mq_player, width=16)
+        self.mq_player_cb.pack(side="left", padx=(2, 2))
         ttk.Label(r1, text="(empty = who recorded)").pack(side="left", padx=(0, 8))
         ttk.Label(r1, text="character").pack(side="left")
         self.mq_char_cb = ttk.Combobox(r1, textvariable=self.mq_char, width=20)
@@ -571,37 +731,35 @@ class App:
         ttk.Label(r1, text="post s").pack(side="left")
         ttk.Spinbox(r1, from_=0, to=120, increment=1, textvariable=self.mq_post, width=5).pack(side="left", padx=2)
         r2 = ttk.Frame(f); r2.pack(fill="x", pady=(4, 0))
-        self.mq_scope = tk.StringVar(value="filtered")
-        ttk.Radiobutton(r2, text="all filtered replays", value="filtered", variable=self.mq_scope).pack(side="left")
-        ttk.Radiobutton(r2, text="replays selected in tab 1", value="selected", variable=self.mq_scope).pack(side="left", padx=6)
-        self.mq_append = tk.BooleanVar(value=False)
-        ttk.Checkbutton(r2, text="add to the list (don't replace)", variable=self.mq_append).pack(side="left", padx=10)
+        self.mq_all = tk.BooleanVar()
+        ttk.Checkbutton(r2, text="Every matching player", variable=self.mq_all).pack(side="left")
         self.btn_search = ttk.Button(r2, text="Search", command=self.search_moments)
         self.btn_search.pack(side="left", padx=(10, 2))
         self.btn_search_cancel = ttk.Button(r2, text="Stop", command=self.cancel_search, state="disabled")
         self.btn_search_cancel.pack(side="left")
         self.mq_progress = ttk.Progressbar(r2, length=200, mode="determinate")
         self.mq_progress.pack(side="right")
-        self._build_closecall_frame(t)
+        self._build_closecall_frame(self.kill_tab)
 
         b = ttk.Frame(t); b.pack(fill="x", padx=4)
         ttk.Button(b, text="Check all", command=lambda: self.mo_tree.set_checked(self.mo_tree.order)).pack(side="left")
         ttk.Button(b, text="Check none", command=lambda: self.mo_tree.set_checked(self.mo_tree.order, False)).pack(side="left", padx=2)
-        ttk.Button(b, text="Check highlighted", command=lambda: self.mo_tree.set_checked(self.mo_tree.selection())).pack(side="left", padx=2)
-        ttk.Button(b, text="Uncheck highlighted", command=lambda: self.mo_tree.set_checked(self.mo_tree.selection(), False)).pack(side="left", padx=2)
-        ttk.Button(b, text="Remove checked", command=self.remove_checked).pack(side="left", padx=(10, 2))
-        ttk.Button(b, text="+ overview stills for checked", command=self.add_overview_checked).pack(side="left", padx=(10, 2))
-        ttk.Button(b, text="+ whole matches for checked", command=self.add_matches_checked).pack(side="left", padx=2)
-        ttk.Button(b, text="Save checked as clip list...", command=self.save_clip_list).pack(side="right")
-        ttk.Button(b, text="Load clip list...", command=self.load_clip_list).pack(side="right", padx=2)
+        ttk.Button(b, text="Check selected", command=lambda: self.mo_tree.set_checked(self.mo_tree.selection())).pack(side="left", padx=2)
+        ttk.Button(b, text="Uncheck selected", command=lambda: self.mo_tree.set_checked(self.mo_tree.selection(), False)).pack(side="left", padx=2)
+        ttk.Button(b, text="Remove checked", command=self.remove_checked).pack(side="left", padx=(8, 2))
+        ttk.Button(b, text="+ Stills", command=self.add_overview_checked).pack(side="left", padx=(8, 2))
+        ttk.Button(b, text="+ Matches", command=self.add_matches_checked).pack(side="left", padx=2)
+        ttk.Button(b, text="Save checked…", command=self.save_clip_list).pack(side="right")
+        ttk.Button(b, text="Load clips…", command=self.load_clip_list).pack(side="right", padx=2)
         self.mo_count = ttk.Label(t, text="0 moments")
         self.mo_count.pack(fill="x", padx=4, pady=(4, 0))
 
         self.mo_tree = SortableTree(t, C.MOMENT_COLUMNS, check=True,
                                     headings={"time": "Time", "kind": "Kind", "victims": "Victims / killer",
                                               "start": "Clip start", "duration": "Length",
-                                              "details": "Close-call details"},
-                                    widths={"replay": 140, "time": 60, "kind": 110, "victims": 280, "player": 150,
+                                              "details": "Kill details", "hit": "Hit dmg"},
+                                    widths={"replay": 140, "time": 55, "kind": 92, "victims": 155, "player": 145,
+                                            "character": 108, "ability": 110, "hit": 65, "distance": 75,
                                             "camera": 70, "start": 70, "duration": 60, "details": 460})
         self.mo_tree.pack(fill="both", expand=True, padx=4, pady=4)
         self.mo_tree.on_change = self._update_moment_count
@@ -611,69 +769,106 @@ class App:
 
     # ---------------------------------------------------------------- close calls
     def _build_closecall_frame(self, t):
-        f = ttk.LabelFrame(t, text="Close calls (read from the health/damage data recorded in the replays)", padding=4)
-        f.pack(fill="x", padx=4, pady=(0, 4))
-        self.cc_frame = f
-        dp = C.default_moments_path()
-        self.cc_path = tk.StringVar(value=str(dp) if dp else "")
-        self.cc_kinds = {k: tk.BooleanVar(value=k in ("just_enough", "low_hp_player", "skillshot_kill"))
-                         for k in C.CLOSECALL_KINDS}
-        self.cc_unreliable = tk.BooleanVar(value=False)
-        self.cc_pre = tk.DoubleVar(value=6.0); self.cc_post = tk.DoubleVar(value=3.0)
-        r1 = ttk.Frame(f); r1.pack(fill="x")
-        for k in C.CLOSECALL_KINDS:
-            w = ttk.Checkbutton(r1, text=k.replace("_", " "), variable=self.cc_kinds[k])
-            w.pack(side="left", padx=(0, 6)); tip(w, C.CLOSECALL_TIPS.get(k, ""))
-        w = ttk.Checkbutton(r1, text="include unreliable HP", variable=self.cc_unreliable); w.pack(side="left", padx=6)
-        tip(w, "Also show kills where the victim's health before the final hit couldn't be worked out reliably "
-               "(e.g. heals or shields in the same moment). Off = only trustworthy 'just enough' numbers.")
-        ttk.Label(r1, text="pre s").pack(side="left", padx=(8, 0))
-        w = ttk.Spinbox(r1, from_=0, to=60, textvariable=self.cc_pre, width=4); w.pack(side="left", padx=2)
-        tip(w, "Seconds of video before the kill.")
-        ttk.Label(r1, text="post s").pack(side="left")
-        w = ttk.Spinbox(r1, from_=0, to=60, textvariable=self.cc_post, width=4); w.pack(side="left", padx=2)
-        tip(w, "Seconds of video after the kill.")
-        r2 = ttk.Frame(f); r2.pack(fill="x", pady=(4, 0))
-        self.btn_cc_find = ttk.Button(r2, text="Find close calls", command=self.find_closecalls)
-        self.btn_cc_find.pack(side="left")
-        tip(self.btn_cc_find, "Finds close calls in the replays chosen above ('all filtered replays' or 'replays "
-            "selected in tab 1'), for the tracked player (empty = whoever recorded the replay).\n\n"
-            "1. Replays that haven't been read yet are read once: the game is started in the background to decode "
-            "them (about 30 s per replay, Steam not needed). Results are kept, so the next time is instant - "
-            "select a few replays in tab 1 to try it quickly.\n"
-            "2. The kills are analysed (a few seconds) and listed below.\n\n"
-            "Works for game versions 5.0 and newer (replays from 2024 on); older replays are skipped.")
-        self.btn_cc_stop = ttk.Button(r2, text="Stop", command=self.closecall_stop, state="disabled")
-        self.btn_cc_stop.pack(side="left", padx=2)
-        tip(self.btn_cc_stop, "Stop reading/analysing (replays read so far are kept).")
-        self.cc_status = ttk.Label(r2, text="")
-        self.cc_status.pack(side="left", padx=8)
-        r3 = ttk.Frame(f); r3.pack(fill="x", pady=(4, 0))
-        ttk.Label(r3, text="Advanced: results file").pack(side="left")
-        w = ttk.Entry(r3, textvariable=self.cc_path, width=48); w.pack(side="left", padx=2, fill="x", expand=True)
-        tip(w, "The analysis result (moments.json). 'Find close calls' writes it for you; you only need this to "
-               "load a file made earlier or elsewhere.")
-        ttk.Button(r3, text="...", width=3, command=self.browse_closecall).pack(side="left")
-        self.btn_cc_load = ttk.Button(r3, text="Load file", command=self.load_closecalls)
-        self.btn_cc_load.pack(side="left", padx=(6, 0))
-        tip(self.btn_cc_load, "List the close calls from this file (only those in the replays chosen above).")
-        self.cc_runner: C.ProcessRunner | None = None
-        self.cc_has_frida = C.frida_available()
-        if not C.closecall_available():
-            for b in (self.btn_cc_load, self.btn_cc_find):
-                b.config(state="disabled")
-            self.cc_status.config(text="close-call analysis not found in this installation")
-        elif not self.cc_has_frida:
-            self.cc_status.config(text="note: reading new replays needs the developer setup (frida); "
-                                       "already-read replays work")
+        self.cc_frame = t
+        self.cc_records = None
+        self.cc_loaded_scope = None
+        self.cc_runner = None
+        self.cc_path = tk.StringVar(value=str(C.default_moments_path() or ""))
+        self.cc_kinds = {k: tk.BooleanVar(value=k == "kill") for k in C.CLOSECALL_KINDS}
+        self.cc_unreliable = tk.BooleanVar()
+        self.cc_player = tk.StringVar()
+        self.cc_char = tk.StringVar()
+        self.cc_team = tk.StringVar()
+        self.cc_victim = tk.StringVar()
+        self.cc_ability = tk.StringVar()
+        self.cc_min_hit = tk.StringVar()
+        self.cc_min_distance = tk.StringVar()
+        self.cc_recorder = tk.BooleanVar()
+        self.cc_pre = tk.DoubleVar(value=6)
+        self.cc_post = tk.DoubleVar(value=3)
+
+        def bar():
+            row = ttk.Frame(t)
+            row.pack(fill="x", pady=2)
+            return row
+
+        def combo(row, label, var, width, values=()):
+            ttk.Label(row, text=label).pack(side="left")
+            widget = ttk.Combobox(row, textvariable=var, width=width, values=values)
+            widget.pack(side="left", padx=(4, 10))
+            widget.bind("<Return>", lambda e: self.apply_kill_filters())
+            return widget
+
+        row = bar()
+        self.cc_player_cb = combo(row, "Killer", self.cc_player, 19)
+        tip(self.cc_player_cb, "Choose an exact player name. Leave blank for everyone.")
+        self.cc_char_cb = combo(row, "Character", self.cc_char, 17)
+        combo(row, "Team", self.cc_team, 6, ("", "Red", "Blue")).configure(state="readonly")
+        self.cc_ability_cb = combo(row, "Ability", self.cc_ability, 17)
+        tip(self.cc_ability_cb, "Choose a finisher or enter part of its name or icon. Blank includes unknown skills.")
+        self.cc_victim_cb = combo(row, "Victim", self.cc_victim, 14)
+        tip(self.cc_victim_cb, "Filter victim names by text, or choose one from the loaded kills.")
+
+        row = bar()
+        labels = ["All kills", "Single", "Just enough", "Low HP", "Skillshots", "Ability kills"]
+        for key, label in zip(C.CLOSECALL_KINDS, labels):
+            w = ttk.Checkbutton(row, text=label, variable=self.cc_kinds[key],
+                                command=lambda key=key: self._toggle_kind(key))
+            w.pack(side="left", padx=(0, 7))
+            tip(w, C.CLOSECALL_TIPS[key])
+        ttk.Checkbutton(row, text="Recorder only", variable=self.cc_recorder).pack(side="left", padx=8)
+        ttk.Checkbutton(row, text="Include unreliable HP", variable=self.cc_unreliable).pack(side="left")
+        row = bar()
+        for label, var in (("Min hit damage", self.cc_min_hit), ("Min distance", self.cc_min_distance),
+                           ("Before (s)", self.cc_pre), ("After (s)", self.cc_post)):
+            ttk.Label(row, text=label).pack(side="left")
+            w = ttk.Entry(row, textvariable=var, width=6)
+            w.pack(side="left", padx=(4, 12))
+            w.bind("<Return>", lambda e: self.apply_kill_filters())
+        self.btn_cc_find = ttk.Button(row, text="Find kills", command=self.find_closecalls)
+        self.btn_cc_find.pack(side="left", padx=3)
+        tip(self.btn_cc_find, "Read all players in the selected scope, then apply these filters.")
+        self.btn_cc_stop = ttk.Button(row, text="Stop", command=self.closecall_stop, state="disabled")
+        self.btn_cc_stop.pack(side="left")
+        self.btn_apply_kills = ttk.Button(row, text="Apply filters", command=self.apply_kill_filters)
+        self.btn_apply_kills.pack(side="left", padx=5)
+        tip(self.btn_apply_kills, "Filter the loaded kills instantly. Use Find kills to change the replay scope.")
+        ttk.Button(row, text="Reset filters", command=self.reset_kill_filters).pack(side="left")
+
+        row = bar()
+        self.cc_status = ttk.Label(row, text="Blank filters include every player and character.", width=55)
+        self.cc_status.pack(side="left", fill="x", expand=True)
+        self.btn_cc_load = ttk.Button(row, text="Open results…", command=self.browse_closecall)
+        self.btn_cc_load.pack(side="right")
+        w = ttk.Entry(row, textvariable=self.cc_path, width=34, state="readonly")
+        w.pack(side="right", padx=4)
+        tip(w, "Loaded results file. A scoreboard search uses the selected replay directly.")
+
+    def _toggle_kind(self, key):
+        if key == "kill" and self.cc_kinds[key].get():
+            for kind, var in self.cc_kinds.items():
+                var.set(kind == "kill")
+        elif key != "kill" and self.cc_kinds[key].get():
+            self.cc_kinds["kill"].set(False)
+        elif not any(v.get() for v in self.cc_kinds.values()):
+            self.cc_kinds["kill"].set(True)
+
+    def reset_kill_filters(self):
+        for var in (self.cc_player, self.cc_char, self.cc_team, self.cc_ability, self.cc_victim,
+                    self.cc_min_hit, self.cc_min_distance):
+            var.set("")
+        self.cc_recorder.set(False)
+        self.cc_unreliable.set(False)
+        self.cc_kinds["kill"].set(True)
+        self._toggle_kind("kill")
 
     def browse_closecall(self):
-        p = self.ask_open(title="Close-call results", filetypes=[("moments.json", "*.json"), ("All", "*.*")],
+        p = self.ask_open(title="Kill results", filetypes=[("Moments", "*.json *.json.gz"), ("All", "*.*")],
                           initialdir=str(C.CLOSECALL_DATA) if C.CLOSECALL_DATA.exists() else None)
         if p:
             if Path(p).name.startswith("Replay_"):
                 self.error("That is a per-replay record, not a results file. Pick moments.json "
-                           "(or just use 'Find close calls')."); return
+                           "(or use 'Find kills')."); return
             self.cc_path.set(p)
             self.load_closecalls()
 
@@ -683,73 +878,101 @@ class App:
     def load_closecalls(self, path=None, scope=None):
         path = path or self.cc_path.get().strip()
         if not path:
-            self.error("No results yet - click 'Find close calls'."); return None
-        if not self.game:
-            self.error("Game folder not found."); return None
+            self.error("Choose a results file or use Find kills first.")
+            return None
         try:
-            pre, post = float(self.cc_pre.get()), float(self.cc_post.get())
-        except (tk.TclError, ValueError):
-            self.error("pre/post must be numbers"); return None
-        kinds = [k for k, v in self.cc_kinds.items() if v.get()]
+            records = finders.read_moments(path)
+        except (OSError, EOFError, ValueError) as exc:
+            self.error(f"Cannot load results. {exc}")
+            return None
+        self.cc_path.set(str(path))
         names = set(scope) if scope is not None else {r.name for r in self._scope_replays()}
+        return self._use_records(records, names)
+
+    def _use_records(self, records, names):
+        self.cc_records = [m for m in records if m.get("replay") in names]
+        self.cc_loaded_scope = names
+        for widget, key in ((self.cc_player_cb, "killer"), (self.cc_victim_cb, "victim"),
+                            (self.cc_char_cb, "killer_class"), (self.cc_ability_cb, "ability")):
+            values = {m[key] for m in self.cc_records if isinstance(m.get(key), str) and m[key]}
+            if key == "ability":
+                values = {v.replace("_", " ") for v in values}
+            if key == "killer_class":
+                values = {display_name(v) for v in values}
+            widget.configure(values=[""] + sorted(values, key=str.casefold))
+        return self.apply_kill_filters()
+
+    def apply_kill_filters(self):
+        if self.cc_records is None:
+            return self.find_closecalls()
+        if not self.game:
+            self.error("Choose a game folder first.")
+            return None
         try:
-            clips = C.load_closecall(Path(path), G.replays_dir(self.game), kinds, self.cc_unreliable.get(), pre, post,
-                                     replays_by_name=self.by_name, player=self.mq_player.get().strip(),
+            pre, post = self.cc_pre.get(), self.cc_post.get()
+            hit = float(self.cc_min_hit.get().strip() or 0)
+            distance = float(self.cc_min_distance.get().strip() or 0)
+            if not all(0 <= v < float("inf") for v in (pre, post, hit, distance)) or pre + post < 1:
+                raise ValueError
+        except (tk.TclError, ValueError):
+            self.error("Use non-negative numbers for damage, distance and clip times, with at least one second total.")
+            return None
+        filters = C.KillFilter(self.cc_player.get(), self.cc_char.get(), self.cc_team.get(),
+                               self.cc_victim.get(), self.cc_ability.get(), hit, distance, self.cc_recorder.get())
+        kinds = [k for k, v in self.cc_kinds.items() if v.get()]
+        try:
+            clips = C.load_closecall(None, G.replays_dir(self.game), kinds, self.cc_unreliable.get(), pre, post,
+                                     replays_by_name=self.by_name, moments=self.cc_records, filters=filters,
                                      existing=self.clips.values() if self.mq_append.get() else ())
-        except C.GuiError as e:
-            self.error(str(e)); return None
-        if names:
-            clips = [c for c in clips if c.replay in names]
+        except C.GuiError as exc:
+            self.error(str(exc))
+            return None
         if not self.mq_append.get():
             self.clips = {}
             self.mo_tree.set_rows([])
         self._add_clips(clips)
-        self.set_msg(f"{len(clips)} close calls in {len(names) if names else 'all'} replays")
-        self.cc_status.config(text=f"{len(clips)} close calls found")
+        count = len(self.cc_loaded_scope)
+        label = "replay" if count == 1 else "replays"
+        msg = f"{len(clips):,} kills found   ·   {len(self.cc_records):,} loaded   ·   {count:,} {label}"
+        self.set_msg(msg)
+        self.cc_status.config(text=msg)
         return clips
 
     def find_closecalls(self):
         if not self.game:
             self.error("Game folder not found."); return None
         if not [k for k, v in self.cc_kinds.items() if v.get()]:
-            self.error("Tick at least one kind of close call."); return None
+            self.error("Tick at least one kill category."); return None
         rs = [r for r in self._scope_replays() if C.closecall_readable(r)]
         if not rs:
             self.error("No replays to look in: choose 'all filtered replays' or select replays in tab 1 "
-                       "(close calls need game version 5.0 or newer)."); return None
+                       "(no supported recording in scope)."); return None
         names = [r.name for r in rs]
+        cache = C.CLOSECALL_DATA / "binary-v1"
+        cached = {p.name for p in cache.glob("*.moments-v1.json")}
+        new = sum(f"{n}.moments-v1.json" not in cached for n in names)
+        if new > 10 and not self.confirm(
+                f"Read and cache {new} new replays? Large libraries can take a while. "
+                "You can stop between replays and resume later."):
+            return None
         C.CLOSECALL_DATA.mkdir(parents=True, exist_ok=True)
         scope_file = C.CLOSECALL_DATA / "_scope.txt"
         scope_file.write_text("\n".join(names), encoding="utf-8")
-        missing = [n for n in names if not (C.CLOSECALL_DATA / f"{n}.json").exists()]
         out = C.CLOSECALL_DATA / "moments.json"
-        player = self.mq_player.get().strip()
-        analyze = C.closecall_command("analyze", player=player, out=out, replay_file=scope_file)
+        analyze = C.closecall_command("analyze", out=out, replay_file=scope_file)
+        analyze.append("--all-players")
 
         def load():
             self.cc_path.set(str(out))
             self.load_closecalls(str(out), scope=names)
 
-        def run_analyze():
-            self._cc_run(analyze, f"analysing {len(names)} replays ...", load)
-        if len(missing) > 10 and self.cc_has_frida and not self.confirm(
-                f"{len(missing)} of these {len(names)} replays haven't been read yet. Reading them takes about "
-                f"{max(1, round(len(missing) * 0.5))} minutes (once; the game runs in the background).\n\n"
-                "Continue? (Tip: select a few replays in tab 1 and choose 'replays selected in tab 1'.)"):
-            return None
-        if missing and self.cc_has_frida:
-            extract = C.closecall_command("extract", player=player, replay_file=scope_file)
-            return self._cc_run(extract, f"reading {len(missing)} new replays (game runs in the background) ...",
-                                run_analyze)
-        if missing:
-            self.log(f"close calls: {len(missing)} of {len(names)} replays haven't been read yet and need the "
-                     f"developer setup (frida) to read; using the other {len(names) - len(missing)}")
-        return self._cc_run(analyze, f"analysing {len(names)} replays ...", load)
+        analyze += ["--replays-dir", str(G.replays_dir(self.game))]
+        return self._cc_run(analyze, f"reading {len(names)} replays ...", load)
 
     def _cc_run(self, cmd, label, after=None):
         if self.cc_runner and self.cc_runner.running():
             self.error("A close-call job is already running."); return None
-        for b in (self.btn_cc_find, self.btn_cc_load):
+        for b in (self.btn_cc_find, self.btn_cc_load, self.btn_apply_kills):
             b.config(state="disabled")
         self.btn_cc_stop.config(state="normal")
         self.cc_status.config(text=label)
@@ -761,8 +984,7 @@ class App:
 
         def finished(code):
             self.post(self._cc_finished, code, after)
-        self.cc_runner = C.ProcessRunner(cmd, on_line=line, on_finished=finished, cwd=C.CLOSECALL_SCRIPT.parent.parent.parent,
-                                         kill_jobs_dir=C.CLOSECALL_EXTRACT_JOBS)
+        self.cc_runner = C.ProcessRunner(cmd, on_line=line, on_finished=finished, cwd=C.CLOSECALL_SCRIPT.parent.parent.parent)
         self.cc_runner.start()
         return self.cc_runner
 
@@ -770,6 +992,7 @@ class App:
         stopped = self.cc_runner.stopped if self.cc_runner else False
         self.btn_cc_stop.config(state="disabled")
         self.btn_cc_load.config(state="normal"); self.btn_cc_find.config(state="normal")
+        self.btn_apply_kills.config(state="normal")
         msg = "stopped" if stopped else ("done" if code == 0 else f"failed (exit code {code}, see the log in tab 3)")
         self.cc_status.config(text=msg)
         self.log(f"close calls: {msg}")
@@ -783,6 +1006,9 @@ class App:
     def closecall_analyze(self, out=None):
         out = Path(out or (C.CLOSECALL_DATA / "moments.json"))
         cmd = C.closecall_command("analyze", player=self.mq_player.get().strip(), out=out)
+
+        if self.game:
+            cmd += ["--replays-dir", str(G.replays_dir(self.game))]
 
         def after():
             self.cc_path.set(str(out))
@@ -827,7 +1053,7 @@ class App:
                              player=self.mq_player.get().strip(), character=C.label_to_class(self.mq_char.get()),
                              min_kills=num(self.mq_min, int, "min kills"), window=num(self.mq_window, float, "window"),
                              pre=num(self.mq_pre, float, "pre"), post=num(self.mq_post, float, "post"),
-                             announcements_anyone=self.mq_anyone.get())
+                             announcements_anyone=self.mq_anyone.get(), all_players=self.mq_all.get())
 
     def search_moments(self):
         if self.searching:
@@ -1493,4 +1719,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    from multiprocessing import freeze_support
+    freeze_support()
     main()

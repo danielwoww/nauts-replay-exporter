@@ -10,15 +10,22 @@ game versions 3.2.8, 4.7.2 and 5.0.0 to 5.0.1a), at 1080p 60 fps.
 > [Releases page](https://github.com/danielwoww/nauts-replay-exporter/releases) and follow the
 > **[step-by-step guide](docs/GUIDE.md)**. No Python or command line needed.
 >
-> ![The Moments tab of the app](docs/screenshots/moments.png)
+> ![The match scoreboard](docs/screenshots/scoreboard.png)
+>
+> Pick a match to see both teams, the recorded result, K/D, damage and healing. Double-click
+> any player to inspect their kills, or filter by character and finishing ability across matches.
+> [How to read replay files](analysis/closecall/README.md) · [Viewer research](docs/REVERSE_ENGINEERING.md#15-highlight-timeline-and-exact-finishers)
 
 ## Features
 
 ### Finding moments
 
 * **From the replay data:** multikills, kills, deaths, first bloods, killing sprees, and close calls (kills
-  that took just enough damage, kills at low HP, skillshot kills), read from the health and damage data
-  recorded inside the replays.
+  that took just enough damage, kills at low HP and skillshot finishers). The
+  [offline Python parser](analysis/closecall/README.md) reads sub-second kill times and finishing
+  skill icons directly from the recordings. It also exposes HP, damage, movement and upgrade tracks.
+  The packaged app includes a fast offline reader. For faster searches from source, run
+  `exporter\build_index.bat` once and use 64-bit Python.
 
 ### Exporting
 

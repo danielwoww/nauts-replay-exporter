@@ -11,10 +11,11 @@ A replay is a folder in `<game>\Data\Replays\Replay_YYYY_MM_DD_HH_MM_SS\`:
 | `<steamid>_<from>_<to>.b` / `.c` | the recorded match in 10-second blocks, bit-packed (the `_w` suffix marks the last block of a recording: the match end, or a disconnect - see [repair-splits](USAGE.md#matches-recorded-as-two-replays)) |
 | `Data\Replays\Replays.info` | an index of all replays, used by the replay browser |
 
-There are no pictures in a replay. To make a video, the game has to load the map and play the match back
-from the recorded data, exactly like the replay viewer does. That is why this tool drives the game instead
-of decoding replays itself. The kill feed in `Chatlog.info` is enough to find most moments without the game;
-close calls need the recorded health and damage data ([analysis/closecall](../analysis/closecall/README.md)).
+The game renders video by replaying the recorded simulation. The exporter can inspect that simulation
+offline. The [binary reader](../analysis/closecall/README.md) reads scores, player kills, damage
+and finishing icons without starting the game. The multikill and announcement tools also use the
+whole-second feed in `Chatlog.info`. The [viewer investigation](REVERSE_ENGINEERING.md#15-highlight-timeline-and-exact-finishers)
+explains why the reader checks main blocks even when the small companion counters have no change.
 
 Normally only the game build that recorded a replay can play it back (`version` in `Replays.info`). Build
 423 plays the earlier 5.0 builds (414–422; it ships their data in `Data\Versions`), and with the exporter's
@@ -78,9 +79,8 @@ watches the `.result` files, moves (and if needed converts) each finished video,
 The game creates its window with SDL 1.2's `SDL_SetVideoMode`, using the size from `Config.txt`. With
 `-nautswindow WxH` the DLL changes the size on the way in (`Config.txt` isn't touched), and `-nautshidden`
 hides the window once it exists. The encoder renders off-screen at the export resolution, so the window's
-size doesn't change the videos. The close-call reader uses `-nautscorner` instead of a hidden window: a
-small window in the screen corner, behind all other windows, because a hidden or off-screen window made
-reading replays about 7× slower.
+size doesn't change the videos. The [offline replay reader](../analysis/closecall/README.md)
+runs independently of the encoder and needs no window.
 
 ### Steam and offline mode
 

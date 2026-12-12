@@ -35,13 +35,12 @@ python gui\tests\e2e_export.py --out C:\temp\gui_test_out
 ## Packaged app
 
 `installer\build_app.py` builds `dist\Nauts Replay Exporter.exe` with PyInstaller: the GUI, the package, the
-exporter DLL, `closecall.py` with its Frida script, and Frida itself in one file, so the app can read new
-replays for close calls too.
+exporter DLL, offline reader and resource names in one file.
 
 * Started from anywhere except `%LOCALAPPDATA%\Programs\Nauts Replay Exporter`, it offers to install itself
   there, with Start-menu and desktop shortcuts and an *Installed apps* entry whose Uninstall runs
   `--uninstall` (`setup_app.py`).
-* `--cli <command>` runs the command-line tool, `--closecall extract|analyze ...` the close-call script
+* `--cli <command>` runs the command-line tool, `--closecall extract|analyze|dump ...` the close-call script
   (used by the close-call buttons).
 * `installer\app.ico` is the app's icon: of the exe file, and (bundled into the app) of its window and
   taskbar button. The app ships no game artwork.
@@ -59,12 +58,14 @@ replays for close calls too.
   sprees, which the GUI builds itself (`core.announcement_clips`). When lists are merged, the GUI renumbers
   the ids, because `export()` keys its results on the clip id. Clips carry `version=replay.version`, so 4.7.2
   replays load correctly.
-* **Close calls**: *Find close calls* writes the replay names in scope to
-  `%LOCALAPPDATA%\nautsexport\closecall\_scope.txt`, runs `closecall.py extract --replay-file` for replays
-  without a record (asking first when more than 10 are new), then `closecall.py analyze --replay-file -o
-  moments.json`, and lists the kills of those replays. *include unreliable HP* adds kills with overkill < −10.
-  *Advanced: results file* loads an existing `moments.json` and refuses per-replay records. *Stop* kills the
-  script and the game instances it started, nothing else.
+* **Match scoreboard** loads `nx.match_report` off the UI thread after selection. A generation
+  check ignores outdated responses. The window retains up to 16 reports until replay reload.
+* **Kills & abilities** uses the selected report directly or writes the library scope to
+  `%LOCALAPPDATA%/nautsexport/closecall/_scope.txt` and runs `closecall.py analyze --all-players`.
+  `core.KillFilter` narrows the in-memory records before clip creation. **Apply filters** keeps
+  the original scope. **Find kills** refreshes it. **Stop** preserves completed cache entries.
+  See [offline analysis](../analysis/closecall/README.md).
+
 * **Export tab**: every `jobs.Settings` option. Camera `(per clip)` keeps each clip's own camera, so stills stay
   `overview`; any other camera overrides all clips. The zoom field is used by `position` and, as a fixed
   width, by `frame`. *Extra job lines* are raw job directives, one per line. Presets are JSON files in

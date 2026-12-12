@@ -27,7 +27,13 @@ nautsexport/nauthash.py   the Replays.info summary hash (copy of re/replay412/na
 nautsexport/server.py     export servers: start/stop/status, queue folders
 nautsexport/game.py       game folder, DLL install, ffmpeg management
 nautsexport/cli.py        argparse front end
-analysis/closecall/       close-call extraction (the game's block parser via Frida) and classification
+nautsexport/blocks.py     reference decoder for main blocks and companions
+nautsexport/highlights.py counter timeline, native index bindings and lazy player tracks
+nautsexport/combat.py     exact kill events, ability evidence, damage and HP estimates
+nautsexport/scoreboard.py persistent player counters, K/D and base result
+exporter/replay_index.c   optional 64-bit track index for offline analysis
+analysis/closecall/       CLI, per-replay caches and recorded resource names
+
 gui/                      tkinter app (see gui/README.md)
 installer/build_app.py    PyInstaller build of the one-file app
 ```

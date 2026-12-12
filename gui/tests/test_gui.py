@@ -28,6 +28,19 @@ GAME = C.find_game(None)
 REPLAYS = C.load_replays(G.replays_dir(GAME)) if GAME else []
 
 
+class KillFilterTests(unittest.TestCase):
+    def test_combine_filters(self):
+        target = dict(replay="one", killer="Guest", killer_class="Vampire", killer_team=1,
+                      victim="Enemy", ability="evil_eye", final_hit_damage=99, distance=1.5)
+        q = C.KillFilter("guest", "Ayla", "Blue", "nem", "evil eye", 99, 1.5)
+        others = [dict(target, **change) for change in (
+            dict(killer="Guest2"), dict(killer_class="Hunter"), dict(killer_team=0),
+            dict(victim="Other"), dict(ability=None), dict(final_hit_damage=98),
+            dict(distance=None), dict(replay="elsewhere"))]
+        self.assertEqual(list(q.select(others + [target], {}, {"one"})), [target])
+        self.assertEqual(len(list(C.KillFilter().select(others, {}))), len(others))
+
+
 @unittest.skipUnless(GAME, "game folder not found")
 class CoreTests(unittest.TestCase):
     def test_load_and_rows(self):
@@ -178,7 +191,7 @@ class CloseCallTests(unittest.TestCase):
         self.assertEqual((c.version, c.player, c.camera), (r.version, r.local_player.name, "follow"))
         row = C.moment_row(c)
         self.assertEqual(row["kind"], "close call")
-        for part in ("overkill", "victim", "you", "attack", "t="):
+        for part in ("overkill", "victim", "killer", "attack", "t="):
             self.assertIn(part, row["details"])
         self.assertEqual(row["victims"], c.meta["victim"])
         # merging: ids stay unique against an existing list (finders all restart at 0001 / cc0001)
@@ -566,6 +579,27 @@ class AppTests(unittest.TestCase):
         a.browse_game()
         self.assertTrue(UI.wait_until(a, lambda: not a.loading and a.replays, 120))
 
+    def test_scoreboard_drilldown(self):
+        a = self.app
+        rep = next(r for r in a.filtered if r.version == 423 and r.duration > 500 and r.local_player)
+        a.rep_tree.flush()
+        a.rep_tree.tree.selection_set(rep.name)
+        self.assertTrue(UI.wait_until(a, lambda: a.report and a.report["replay"] == rep.name, 30))
+        report = a.report
+        self.assertEqual(len(a.score.rows), len(report["players"]))
+        i, guest = next((i, p) for i, p in enumerate(report["players"]) if not p["local"]
+                        and any(m["killer"].casefold().strip() == p["recorded_name"]
+                                for m in report["moments"]))
+        a.score.tree.selection_set(str(i))
+        a.explore_match("player")
+        self.assertTrue(a.clips)
+        self.assertTrue(all(c.player.strip().casefold() == guest["recorded_name"] for c in a.clips.values()))
+        a.explore_match("match")
+        self.assertEqual(len(a.clips), len(report["moments"]))
+        a.cc_recorder.set(True)
+        self.assertTrue(all(c.player == rep.local_player.name for c in a.apply_kill_filters()))
+        a.reset_kill_filters()
+
     def test_closecall_ui(self):
         a = self.app
         if not C.closecall_available():
@@ -594,8 +628,12 @@ class AppTests(unittest.TestCase):
         self.assertIsNone(a.load_closecalls(str(path)))
         self.assertEqual(self.msgs[-1][0], "error")
         a.cc_kinds["single"].set(True)
-        # Find close calls: the subprocesses are replaced by tiny scripts; read -> analyse -> load, scoped
+        # Find close calls: one offline subprocess reads and analyses the selected scope
         orig = C.closecall_command
+        old_data = C.CLOSECALL_DATA
+        C.CLOSECALL_DATA = self.tmp / "closecall"
+        C.CLOSECALL_DATA.mkdir(exist_ok=True)
+        (C.CLOSECALL_DATA / "moments.json").write_bytes(path.read_bytes())
         calls = []
 
         def fake(action, *x, **k):
@@ -604,12 +642,12 @@ class AppTests(unittest.TestCase):
         C.closecall_command = fake
         try:
             a.mq_scope.set("filtered")
-            a.cc_has_frida = True
             r = a.find_closecalls()
             self.assertIsNotNone(r)
             self.assertTrue(UI.wait_until(a, lambda: ("analyze" in [c[0] for c in calls]) and not a.cc_runner.running()
                                           and "found" in a.cc_status.cget("text"), 30))
-            self.assertTrue(all(c[1] for c in calls), "every step gets the replay list")
+            self.assertEqual([c[0] for c in calls], ["analyze"])
+            self.assertTrue(calls[0][1])
             scope = (C.CLOSECALL_DATA / "_scope.txt").read_text(encoding="utf-8").split()
             self.assertTrue(scope and all(n in a.by_name for n in scope))
             self.assertTrue(all(c.replay in set(scope) for c in a.clips.values()))
@@ -630,7 +668,7 @@ class AppTests(unittest.TestCase):
             self.assertEqual(a.cc_path.get(), before)
         finally:
             C.closecall_command = orig
-            a.cc_has_frida = C.frida_available()
+            C.CLOSECALL_DATA = old_data
 
     def test_reexport_dialog(self):
         a = self.app

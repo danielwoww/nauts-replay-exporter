@@ -1,71 +1,153 @@
-# Close-call analysis
+# Offline replay analysis
 
-Finds "close call" kills in replays of versions 414–423 by reading the game's **recorded replay data**:
-single kills, kills where the final hit did just enough damage, kills while the player was on low health,
-and Evil Eye (skillshot) kills. The rules are made for Ayla; other characters would need their own ability
-rules.
+**Find kills** reads every player in scope. Use **Skillshots** and **Ability** for finishers
+such as `snipe` and `evil eye`. **Apply filters** works on the loaded set, so changing player,
+character, team or ability does not scan the files again. **Open results…** accepts moments
+lists in JSON or gzip. For one match, click its scoreboard in **Replays** and double-click
+a player. See the [illustrated guide](../../docs/GUIDE.md).
 
-The desktop app runs this for you (*Find close calls* in the Moments tab, see
-[GUIDE.md](../../docs/GUIDE.md#close-calls)); the app includes Frida. From the command line:
+## Command line
+
+From the repository root, with Python 3.10+ and the standard library only, try
 
 ```text
-pip install frida
-python analysis\closecall\closecall.py extract --class Vampire [--player NAME] [--limit N]
-python analysis\closecall\closecall.py analyze -o moments.json [--player NAME]
+python analysis/closecall/closecall.py analyze --replay Replay_YYYY_MM_DD_HH_MM_SS --skillshots -o moments.json
+python analysis/closecall/closecall.py analyze --replays-dir D:/Replays --all-players --limit 5 -o matches.json
+python analysis/closecall/closecall.py timeline D:/Replays/Replay_YYYY_MM_DD_HH_MM_SS -o highlights.json
+python analysis/closecall/closecall.py dump D:/Replays/Replay_YYYY_MM_DD_HH_MM_SS -o full.json.gz
 ```
+
+The packaged executable accepts the same arguments after `--closecall`. The library path
+defaults to the game's replay directory. Use `--replays-dir` to work with a standalone copy.
+The default search covers the recorder's kills in all supported matches. Use `--player NAME`
+to change the tracked player or `--all-players` for every player. For a library scan,
+`--class Ayla` filters by the tracked player's character. An explicit `--replay NAME ...`
+or `--replay-file FILE` (one folder name per line) sets the scope directly.
+
+## Fast searches
+
+The app includes the native index. From source, run `exporter\build_index.bat` with
+Visual Studio 2022 Community installed and use 64-bit Python. Without the DLL the same
+search uses the full Python reader. Large uncached searches use up to four workers with
+the index. Use `--jobs 1` for serial reads.
+
+`timeline` reads only the companion counters. It lists likely highlight blocks,
+approximate times, counter changes and missing or invalid companions. A counter increase
+can include several kills. For exact times, participants and abilities use `analyze`.
+It checks the event list in every block and decodes player tracks on demand.
+
+`analyze` caches all players' results in one `.moments-v1.json` per replay before
+applying filters. `extract` creates the separate compressed player-track cache.
+Both live in `%LOCALAPPDATA%/nautsexport/closecall/binary-v1` or `--data-dir DIR`.
+The cache checks the folder path, replay ID, version, block and companion filenames,
+sizes and modification times, including `Replays.info`. Use `--force` to rebuild if a
+file was replaced with its size and timestamp preserved. A malformed main block skips its replay with a
+diagnostic. A malformed companion leaves the combat tracks usable with a
+`continuous_error` field. The full dump reports malformed companions as errors.
+
+## Python API
 
 ```python
+from pathlib import Path
 import nautsexport as nx
-clips = nx.finders.closecall_clips("moments.json", nx.game.replays_dir(nx.game.game_dir()),
-                                   kinds=("just_enough", "low_hp_player", "skillshot_kill"), pre=6, post=3)
-nx.export(clips, nx.Settings())
+
+folder = Path("D:/Replays/Replay_YYYY_MM_DD_HH_MM_SS")
+rep = nx.read_replay(folder)
+moments = nx.search_replay(rep)  # exact results, no disk cache
+for m in moments:
+    if "skillshot_kill" in m["kinds"]:
+        print(m["time"], m["killer"], m["ability"], m["victim"], m.get("final_hit_damage"))
+
+# After the CLI has written moments.json
+clips = nx.finders.closecall_clips("moments.json", folder.parent, kinds=("skillshot_kill",))
+nx.save_clips(clips, Path("skillshots.json"))
 ```
 
-| option | |
-|---|---|
-| `--player NAME` | whose kills (default: the player who recorded each replay) |
-| `--class C` | `extract`: only replays where that player played this class (internal name, default `Vampire` = Ayla) |
-| `--replay NAME ...` / `--replay-file FILE` | only these replay folders (a file has one name per line) |
-| `--limit N` / `--force` | `extract`: read at most N replays / read again even if a record exists |
-| `--window WxH` / `--show` | `extract`: game window size (default `480x270`, in the screen corner behind other windows) / a normal window |
-| `-o FILE` | `analyze`: the results file (default `moments.json`) |
+`nx.parse_block(bytes, game_version)` and `nx.parse_continuous(bytes)` read single files.
+`nx.extract_replay(rep)` keeps player records, events and companion tracks. Use
+`full=True` or `dump` for all entities, world effects, paths, animations, map state,
+structure tracks, entry identifiers and remaining numeric fields. Full dumps include
+account IDs. Review the data before sharing.
 
-`extract` reads each replay once and stores a record per replay in `%LOCALAPPDATA%\nautsexport\closecall\`;
-`analyze` classifies the kills from those records in seconds. Reading takes about 30 seconds per replay. The
-reader restarts the game every 12 replays, because the game's parser fails after 25–40 replays in one
-instance. Steam isn't needed.
+## Match reports
 
-## How it works
+```text
+python analysis/closecall/closecall.py match D:/Replays/Replay_YYYY_MM_DD_HH_MM_SS -o report.json
+```
 
-Replays don't store pictures, but they do store **recorded state per character**: health and max-health
-tracks, every damage number (value, type, source, target), and animation, effect and skill-button tracks.
-The extractor starts a game instance with an empty exporter job, holds its game thread with Frida, and calls
-the game's own block parser (`0x7cced0`, thiscall(context, replay version)) on every `.b` chunk. Then it
-walks the parsed records:
+The Python equivalent is `report = nx.match_report(rep)`. The report contains `players`, `moments`,
+`winner`, `base_hp`, `complete_counters`, the recording name and build. A report is an object.
+Use `analyze` to produce the flat moments list for **Open results…**.
 
-| offset | |
-|---|---|
-| block+0xa8 | vector of entries; entry+0x54 = vector of records (one per character life in the block) |
-| record +0x10/+0x20 | start/end time (relative to the block); a death = a record ending inside a block |
-| record +0x70 / +0xb8 / +0x1b4 | player name / class / id |
-| record +0x2ec / +0x2fc | max-HP / HP tracks (time, value); other players' HP is stored in steps of 10 |
-| record +0x324 | animation track (24-byte entries: time, animation id, …) |
-| record +0x330 | damage-number events: +0xc time, +0x14 value, +0x24 type (0 BeingHealed, 1 BeingDamaged, 2 Healing, 3 Damaging, 4 SolarGained, 5 BeingDotted, 6 Dotting), +0x28 source, +0x34 target |
-| record +0x33c | effect events: +0xc start, +0x1c end, +0x20 id |
+* Read both base structures in the final main block. If exactly one last HP sample is zero and
+  the other is positive, the surviving side wins (0 red, 1 blue). Otherwise `winner` is null.
+  These HP samples are quantized. A recording can end on a disconnect or just before destruction.
+* Resolve each named life to its persistent entry before reading cumulative totals. Use the last
+  value recorded for each track. Summing snapshots would count previous blocks repeatedly.
+  The four 22-bit tracks after `extra` appear to be damage dealt, damage taken, healing given
+  and healing received, in that order. Their magnitudes follow combat-number totals, with differences
+  from rounding, missing samples and timing. Damage dealt covers all recorded targets.
+  These labels are inferred. Missing samples stay unavailable, particularly for bots.
+* The scoreboard groups repeated roster rows by normalized name, class and team. A shared or
+  ambiguous persistent ID cannot safely supply damage totals. If the identity has multiple
+  entries or companions are missing, `feed_only` marks kills and deaths from the player event list.
+  This fallback excludes environmental deaths. K/D is null at zero deaths. The UI distinguishes
+  an undefeated player with kills from a player with no recorded kills or deaths.
+* A score is the last available sample for that player, including players who left. The number
+  of skillshot finishes comes from the exact event list. The team kills in the heading count
+  recorded player kills. They can differ from counters in a partial recording.
 
-`names_423.json` maps animation and effect ids to names (dumped from the game's name tables).
+## What the recording tells us
 
-## What the kinds mean
+The format uses little-endian bit order. The main and continuous readers in build 423
+start at 0x7cced0 and 0x7c84ea. Format 32 uses 30-bit player IDs in build 412 and
+64-bit IDs in builds 414–423. Format 27 (build 317) omits these fields and changes
+several track widths. Both parsers check boundaries and allow only the final byte's
+padding. The `consumed` pair gives bits read and bits available.
 
-* `single`: no other kill by the player within 5 s (the same rule as `events.multikills`).
-* `just_enough`: the final hit's overkill is between −10 and max(10, 15 % of the final frame's damage). The
-  victim's HP before the hit = the last HP sample minus later damage numbers; damage numbers are uncapped,
-  so the overkill is real. `hp_estimate_unreliable` marks kills with overkill < −10 (teammate damage, lag).
-* `low_hp_player`: the player had at most 20 % HP (their own HP is exact).
-* `skillshot_kill`: an Evil Eye ("Bolas") hit at least 2.2× the median of nearby hits, 0.1–1.0 s after a
-  `CH_VAMPIRE002_BOLASAIM*` animation. `ability` also tells `attack` (hits with a lifesteal heal number) and
-  `rage` (hits without one during the blood-cloud effect) apart; these are heuristics.
-* `ability_kill`: the finishing hit was Evil Eye or came during the blood cloud (`rage`).
+* Each block's `start` and `end` are seconds from the filename. Relative time keys have
+  9 bits over 0–10.5 seconds, roughly 20.55 ms per step. Moment times are absolute.
+* In the event section (0x7cff00), **type 11** records a kill. The two entity triples
+  identify the source and target lives. The last 14 bits identify the kill icon.
+  This works without chat, even when the killer is now playing a different animation.
+  Non-player sources and unresolved entities remain in the block event list.
+* `ability_id` is recorded. `ability_icon` uses table 18 of `names_423.json`.
+  Class checks prevent a mismatched icon being assigned to a player. For example,
+  Vampire icon 5771 is Bolas (Evil Eye), 5783 is Rage and 5769 is the basic attack.
+  The corresponding 317 IDs 4868, 4880 and 4866 were inferred by comparing skill
+  slots and icon ranges. Only a subset of 317 mappings is available. These are marked
+  `inferred_317`. Unknown skills retain the ID and a null ability. Animation names use
+  table 1c, upgrade names use table 20. Table names for 317 stay numeric unless mapped.
+* `skillshot_kill` uses the explicit class and ability list in
+  [combat.py](../../nautsexport/combat.py). It identifies the credited ability.
+  It cannot distinguish direct impact from splash or delayed damage by that ability.
+  `ability_kill` includes other recognized abilities. `single` excludes kills within
+  five whole seconds of another kill by that player.
+* Character `ev` rows contain time, value, secondary value, type, source and target.
+  Types 0–6 correspond to healing received, damage received, healing given, damage
+  given, solar gain, damage over time received and damage over time given. Final damage
+  is inferred by matching outgoing numbers to the victim's last frame. A delayed
+  source number can lag by up to one second when its value matches. Source-only
+  estimates use a 50 ms tolerance. Missing evidence leaves damage unset.
+* `just_enough` uses estimated victim HP and total final-frame damage. The allowed
+  overkill ranges from −10 to the larger of 10 or 15% of frame damage. Remote HP can
+  be quantized and shields, healing or lag can skew estimates. `low_hp_player` means
+  at most 20% HP. Unreliable HP does not suppress independently recorded skill kills.
+* Positions and distance use the last world-coordinate samples at the hit. Companion
+  entries join through the persistent entry ID. Tracks 0–4 are interpreted as current,
+  total and spent solar, kills and deaths. Track 7 contains upgrade events. A snapshot
+  reflects the last available sample and can lag the kill. Unidentified tracks keep
+  raw values. Numeric flags and some world-section names are provisional.
 
-The extracted death time rounds down to the kill-feed second for 99.3 % of kills, and clips start from the
-exact (sub-second) death time.
+## Regression checks
+
+Run `python -m unittest discover -s gui/tests -p test_blocks.py` without the game.
+The decoder was also checked on 95 local matches across 317, 412, 414 and 419–423
+(7,332 main blocks and 7,332 companions). All 33,144 previously captured player records
+in 5,219 reference blocks matched on name, class, ID, life times, HP, buttons,
+animations, damage events and effects. The bit counts matched too. This verifies
+decoding, not every semantic label or the completeness of the skillshot list.
+
+On the same 95 matches the native index matched the reference reader on every
+event, beam, consumed bit count and named player combat track. All 2,300 player
+kill records matched field for field, including 507 tagged skillshot kills.

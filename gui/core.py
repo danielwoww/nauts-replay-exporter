@@ -234,6 +234,7 @@ class MomentQuery:
     pre: float = 8.0
     post: float = 4.0
     announcements_anyone: bool = False   # first bloods / sprees by anyone, not just the tracked player
+    all_players: bool = False
 
 
 def _event_clip(r: Replay, t: float, who: str, label: str, pre: float, post: float) -> J.Clip:
@@ -279,6 +280,17 @@ def find_moments(replays: list[Replay], q: MomentQuery, progress: Callable[[int,
     for i, r in enumerate(rs):
         if cancel is not None and cancel.is_set():
             break
+        if q.all_players:
+            names = dict.fromkeys(p.name for p in r.players
+                                  if (not character or p.class_name == class_name(character))
+                                  and (not player or E.same_name(p.name, player)))
+            for name in names:
+                per_player = MomentQuery(**{**vars(q), "all_players": False, "player": name,
+                                            "announcements_anyone": False})
+                out.extend(find_moments([r], per_player, cancel=cancel))
+            if progress:
+                progress(i + 1, len(rs))
+            continue
         one = [r]
         for kind in q.kinds:
             if kind == "multikills":
@@ -356,18 +368,24 @@ def moment_row(c: J.Clip) -> dict:
     details, sort_extra = "", {}
     if m.get("kind") == "closecall":
         details = closecall_details(m)
+        if m.get("killer_class"):
+            kind = (m.get("ability_category") or "kill").replace("_", " ")
         sort_extra = {"details": m.get("overkill") if m.get("overkill") is not None else 1e9}
     return {"replay": c.replay.removeprefix("Replay_"), "time": mmss(t), "kind": kind, "victims": who,
+            "character": display_name(m.get("killer_class", "")),
+            "ability": (m.get("ability") or "").replace("_", " "),
+            "hit": m.get("final_hit_damage", ""), "distance": m.get("distance", ""),
             "player": c.player, "camera": c.camera or "", "start": mmss(c.start), "duration": f"{c.duration:g}s",
             "details": details,
             "_sort": {"time": t, "start": c.start, "duration": c.duration, **sort_extra}}
 
 
-MOMENT_COLUMNS = ("replay", "time", "kind", "victims", "player", "camera", "start", "duration", "details")
+MOMENT_COLUMNS = ("time", "player", "character", "ability", "victims", "hit", "distance",
+                  "kind", "replay", "start", "duration", "camera", "details")
 
 
 def closecall_details(m: dict) -> str:
-    """'just_enough, single | overkill 9 | victim 60/1400 HP | you 1134/1400 HP | rage | t=65.99s'."""
+    """Include the killer's and victim's sampled HP, ability and timing evidence."""
     parts = [", ".join(m.get("kinds") or [])]
     if m.get("overkill") is not None:
         parts.append(f"overkill {m['overkill']:g}" + (" (unreliable)" if m["overkill"] < UNRELIABLE_OVERKILL else ""))
@@ -376,30 +394,27 @@ def closecall_details(m: dict) -> str:
     if m.get("victim_hp_before") is not None:
         parts.append(f"victim {m['victim_hp_before']:g}/{m.get('victim_maxhp') or '?'} HP")
     if m.get("player_hp") is not None:
-        parts.append(f"you {m['player_hp']:g}/{m.get('player_maxhp') or '?'} HP")
+        parts.append(f"killer {m['player_hp']:g}/{m.get('player_maxhp') or '?'} HP")
     if m.get("ability"):
-        parts.append(str(m["ability"]))
+        suffix = " (inferred)" if m.get("ability_mapping") == "inferred_317" else ""
+        parts.insert(0, str(m["ability"]).replace("_", " ") + suffix)
+    if m.get("final_hit_damage") is not None:
+        parts.append(f"{m['final_hit_damage']} damage")
     if m.get("time") is not None:
         parts.append(f"t={m['time']:.2f}s")
     return " | ".join(p for p in parts if p)
 
 
 # ---------------------------------------------------------------- close calls (analysis/closecall)
-CLOSECALL_KINDS = ("single", "just_enough", "low_hp_player", "skillshot_kill", "ability_kill")
+CLOSECALL_KINDS = ("kill", "single", "just_enough", "low_hp_player", "skillshot_kill", "ability_kill")
 UNRELIABLE_OVERKILL = -10            # closecall.py: overkill < -10 -> hp_estimate_unreliable
 CLOSECALL_SCRIPT = G.BUNDLE / "analysis" / "closecall" / "closecall.py"
 FROZEN = bool(getattr(sys, "frozen", False))      # the packaged app (PyInstaller)
 CLOSECALL_DATA = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "nautsexport" / "closecall"
-CLOSECALL_EXTRACT_JOBS = CLOSECALL_SCRIPT.parent / "runs" / "_extract"   # where the extractor's game job lives
 
 
 def closecall_available() -> bool:
     return CLOSECALL_SCRIPT.exists() and hasattr(F, "closecall_clips")
-
-
-def frida_available() -> bool:
-    import importlib.util
-    return importlib.util.find_spec("frida") is not None
 
 
 def default_moments_path() -> Path | None:
@@ -408,15 +423,15 @@ def default_moments_path() -> Path | None:
 
 
 def closecall_readable(r: Replay) -> bool:
-    """The close-call extractor reads replays of game versions 414-423 (5.0 and newer)."""
-    return 414 <= (r.version or 0) <= 423
+    return r.version in G.PLAYABLE_VERSIONS
 
 
 CLOSECALL_TIPS = {
+    "kill": "Every recorded player kill, including unknown finishing skills.",
     "single": "Kills that were not part of a double/triple kill.",
     "just_enough": "The final hit did barely more damage than the victim had left (little overkill).",
     "low_hp_player": "Kills made while you (the tracked player) were at 20% health or less.",
-    "skillshot_kill": "The finishing blow was an aimed ability (e.g. Ayla's Evil Eye), not an auto-attack.",
+    "skillshot_kill": "The recorded kill icon identifies a recognised skillshot such as Evil Eye or Snipe.",
     "ability_kill": "The finishing blow was any ability (also non-aimed ones).",
 }
 
@@ -441,24 +456,90 @@ def closecall_command(action: str, cls: str = "", player: str = "", limit: int |
     return cmd
 
 
+TEAM_NAMES = {0: "Red", 1: "Blue"}
+SCORE_COLUMNS = ("team", "player", "character", "kills", "deaths", "kd", "damage", "taken",
+                 "healing", "earned", "skillshots")
+
+
+def score_row(p):
+    row = {k: p.get(k, "—") for k in SCORE_COLUMNS}
+    row.update(team=TEAM_NAMES.get(p["team"], "?"), character=display_name(p["character"]),
+               player=p["name"] + ("  · bot" if p["bot"] else "  · local" if p["local"] else ""))
+    row["kd"] = f"{p['kd']:.2f}" if p.get("kd") is not None else "—"
+    if p.get("deaths") == 0 and p.get("kills"):
+        row["kd"] = "∞"
+    row["_sort"] = {"kd": p["kd"] if p.get("kd") is not None else
+                   (float("inf") if row["kd"] == "∞" else -1)}
+    for k in ("damage", "taken", "earned", "healing"):
+        if k in p:
+            row["_sort"][k] = p[k]
+            row[k] = f"{p[k]:,}"
+    if p.get("feed_only"):
+        row["player"] += " *"
+    return row
+
+
+@dataclass
+class KillFilter:
+    player: str = ""
+    character: str = ""
+    team: str = ""
+    victim: str = ""
+    ability: str = ""
+    min_hit: float = 0
+    min_distance: float = 0
+    recorder: bool = False
+
+    def select(self, moments, replays, scope=None):
+        cls = label_to_class(self.character)
+        name = self.player.strip().casefold()
+        victim = self.victim.strip().casefold()
+        ability = self.ability.strip().casefold().replace(" ", "_")
+        for m in moments:
+            if scope is not None and m["replay"] not in scope:
+                continue
+            killer = m.get("killer", "")
+            if name and name != killer.strip().casefold():
+                continue
+            if self.recorder:
+                rep = replays.get(m["replay"])
+                if not rep or not rep.local_player or not E.same_name(rep.local_player.name, killer):
+                    continue
+            if cls and m.get("killer_class") != cls:
+                continue
+            if self.team and TEAM_NAMES.get(m.get("killer_team")) != self.team:
+                continue
+            if victim and victim not in m.get("victim", "").casefold():
+                continue
+            if ability and not any(ability in (m.get(k) or "").casefold() for k in ("ability", "ability_icon")):
+                continue
+            if (m.get("final_hit_damage") or 0) < self.min_hit or (m.get("distance") or 0) < self.min_distance:
+                continue
+            yield m
+
+
 def load_closecall(moments_path: Path, replays_dir: Path, kinds: Iterable[str], include_unreliable: bool = False,
                    pre: float = 6.0, post: float = 3.0, camera: str = "follow", replays_by_name: dict | None = None,
-                   player: str = "", existing: Iterable[J.Clip] = ()) -> list[J.Clip]:
+                   player: str = "", existing: Iterable[J.Clip] = (), *, moments=None,
+                   filters: KillFilter | None = None, scope=None) -> list[J.Clip]:
     """finders.closecall_clips + the tracked player filled in (the analysis tracks the given player or the one
     who recorded the replay) + optional removal of kills whose HP estimate is unreliable + unique ids."""
     kinds = tuple(kinds)
     if not kinds:
         raise GuiError("tick at least one close-call kind")
     try:
-        clips = F.closecall_clips(Path(moments_path), Path(replays_dir), kinds=kinds, pre=pre, post=post,
-                                  camera=camera)
-    except (OSError, ValueError, KeyError, TypeError) as e:
+        if moments is None:
+            moments = F.read_moments(moments_path)
+        selected = (filters or KillFilter()).select(moments, replays_by_name or {}, scope)
+        clips = F.moment_clips(selected, replays_dir, kinds, pre, post, camera)
+    except (OSError, EOFError, ValueError, KeyError, TypeError) as e:
         raise GuiError(f"cannot read {moments_path}: {e}") from None
     out = []
     by_name = replays_by_name or {}
     for c in clips:
         ok = c.meta.get("overkill")
-        if not include_unreliable and ok is not None and ok < UNRELIABLE_OVERKILL:
+        if (not include_unreliable and ok is not None and ok < UNRELIABLE_OVERKILL
+                and not (set(kinds) & set(c.meta.get("kinds", [])) & {"kill", "skillshot_kill", "ability_kill"})):
             continue
         if not c.player:
             r = by_name.get(c.replay)

@@ -9,10 +9,10 @@
 
 * Windows, and Awesomenauts from Steam (build 423, "Version 5.0.1a").
 * Python 3.10 or newer. The exporter, the command-line tool and the GUI only need the standard library.
-  Optional extras:
-  * `frida`: reading replays for the close-call analysis ([analysis/closecall](../analysis/closecall/README.md));
-  * `pyinstaller`: building the one-file app;
-  * `pillow`: regenerating the guide's screenshots.
+* For fast offline searches with 64-bit Python, put the release file `replay_index.dll` in
+  the `exporter` folder or run `exporter\build_index.bat`. The Python reader works without it.
+* PyInstaller builds the one-file app. Pillow is only needed for screenshot generation.
+
 * The exporter DLL: download `xinput1_3.dll` from the releases into `exporter\`, or build it (below).
 * About 2 GB of free RAM per game instance that exports.
 
@@ -74,13 +74,17 @@ python gui\nauts_gui.py
 
 ## Building the one-file app
 
+Use 64-bit Python and build both DLLs. The offline index runs inside Python.
+The separate 32-bit exporter runs inside the game during video rendering.
+
 ```text
+exporter\build_index.bat
 python -m pip install pyinstaller
 python installer\build_app.py
 ```
 
 The result is `dist\Nauts Replay Exporter.exe`: the GUI, the package, the exporter DLL and the close-call
-script in one file, with Frida (about 70 MB). Building it needs `pip install frida`. See [gui/README.md](../gui/README.md#packaged-app) for what it does
+script and resource names in one file. See [gui/README.md](../gui/README.md#packaged-app) for what it does
 when started.
 
 ## Removing everything

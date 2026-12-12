@@ -50,63 +50,47 @@ When the first three steps have a green check you're done (Steam is optional):
 
 You can open this window again at any time with the **Setup...** button at the top right.
 
-## 3. Pick replays (tab "1 Replays")
+## 3. Pick replays and inspect the scoreboard
 
-The first tab lists every replay on your PC, newest first:
+In **1 Replays**, click a match. Its scoreboard opens underneath the replay list. Drag the divider to
+give either table more space. Click a heading to sort. The screenshots use example player names.
 
-![Replays](screenshots/replays.png)
+![Replay list with both teams and their final recorded scores](screenshots/scoreboard.png)
 
-* Click a column header to sort by it.
-* Use the **Filter** to narrow the list down. For example, pick your favourite naut under **Character**
-  and click **Apply filter**:
+* **Player name contains** looks on both teams. Combine a name with **Character** to find that person
+  playing that character. With no name, **played by anyone** includes opponents and teammates.
+* The scoreboard shows the last recorded kills, deaths, K/D, damage dealt and taken, healing given,
+  solar earned and skillshot finishers. It includes bots and players who left. A dash means unavailable
+  or undefined. ∞ means at least one kill with no deaths. An asterisk marks K/D from player kills only.
+* The winner comes from the last recorded base health. **Undetermined** means the recording does
+  not show one base at zero and the other still standing. Team kill counts alone cannot decide a match.
+* Double-click a player for their kills. **Character kills** includes both sides playing the selected
+  character. **All match kills** includes every player. **Filter library** applies the selected name
+  and character to the replay list and prepares the same filters for **Find kills**.
+* Ctrl-click or Shift-click several matches and choose **Explore selected…** to search them together.
+  **Add whole matches** adds complete matches to the clip list.
 
-  ![Replays with Ayla](screenshots/replays_ayla.png)
+## 4. Find highlights
 
-* **playable only** hides replays from game versions the exporter can't play (versions older than 3.2.8).
-* Select replays (Ctrl-click or Shift-click selects several), then:
-  * **Search moments in selected...** finds highlights in them (see step 4), or
-  * **Add whole matches of selected replays to moments** exports complete matches.
+![Skillshot finishers from two characters in the same match](screenshots/abilities.png)
 
-## 4. Find highlights (tab "2 Moments")
+1. In **2 Moments → Kills & abilities**, choose **Filtered replays** or **Selected replays**.
+   **Find kills** reads this scope and caches all players. Leave **Killer** blank for everyone.
+   Use **Recorder only** for the person who recorded each match.
+2. Select **Skillshots** and choose a character or an ability such as `evil eye`. Use **Apply filters**
+   to refine the loaded results instantly. **All kills** includes unknown finishers. Other categories
+   combine with OR. Team, victim, ability, minimum hit damage and distance narrow those results together.
+   A positive minimum excludes records missing that measurement. Distance is sampled in world coordinates.
+3. **Reset filters** clears the criteria. Click **Apply filters** to see everything again. Use **Find kills**
+   after changing the replay scope. **Open results…** reads a saved moments JSON or compressed JSON file.
+4. To find doubles, triples, deaths, first bloods or sprees, switch to **Multikills, deaths & announcements**.
+   Choose **Every matching player** to search both teams. **Search** uses the recorded kill feed.
+5. Check the clips you want to export. The camera follows the killer on kill clips. **Append to existing clips**
+   keeps earlier selections when you search again. **Save checked…** saves the checked clip list.
 
-![Moments](screenshots/moments.png)
-
-1. Under **Find**, tick what you're looking for:
-   * **multikills**: double, triple, quad … kills.
-   * **kills** and **deaths**: every kill or death.
-   * **first bloods**, **killing sprees**.
-2. **Track player**: leave it empty to follow yourself (the player who recorded the replay), or type
-   another player's name.
-3. **character**: only moments where that player played this naut (empty = any naut).
-4. **pre s / post s**: how many seconds before and after the moment the clip should include.
-5. Click **Search**. This is instant and doesn't start the game. Every highlight becomes a row with a
-   checkbox. Ticked rows will be exported. To search **one specific match**, select it in tab 1 and choose
-   **replays selected in tab 1** (or use **Search moments in selected...** in tab 1).
-   * **Check all / Check none** tick or untick everything.
-   * Click a row and use **Uncheck highlighted** to skip it.
-
-> **Tip:** hover over any setting to see what it does.
-
-### Close calls
-
-The middle section finds special kills: kills where your last hit was **just enough**, kills you made at
-**low HP**, and **skillshot** finishers. These come from the health and damage data
-recorded inside the replays, not from the kill feed, so a replay has to be "read" once before it can be
-searched.
-
-> **Note:** reading takes about 30 seconds per replay (the game is started in the background to read
-> them); a replay is read only once, after that searching it takes no time.
-
-1. Choose which replays: **all filtered replays**, or select one or a few matches in tab 1 and choose
-   **replays selected in tab 1**.
-2. Tick the kinds you want and click **Find close calls**.
-3. Replays that were never read are read now. The game starts in a small window in the corner of your
-   screen, behind your other windows (leave it open; it closes by itself), takes about 30 seconds
-   per replay and needs no Steam. Every replay is read only once; after that, searching is instant. Start
-   with a few replays: reading hundreds takes hours.
-
-Close calls work for replays from game version 5.0 and newer (about 2024 onward), and the rules are made
-for Ayla.
+Analysis works offline. Video rendering needs the game. Skillshot labels identify the credited ability,
+including splash or delayed damage. Build 317 has partial inferred skill names. See the
+[reader notes](../analysis/closecall/README.md) for the evidence and limitations.
 
 ## 5. Export (tab "3 Export")
 
@@ -147,7 +131,6 @@ keeps the game open between exports so it doesn't have to start each time.
 | "No further data for this replay" in the game | You disconnected or crashed in that match and rejoined, so the game saved it as two replays. The exporter repairs this by itself when it exports (the **Log** says "recorded as two replays - merged"). |
 | The export stops or a clip fails | Check the **Log**. Click **Re-export failed/dialog clips** to try only those again. |
 | No sound in the game while exporting | That's **mute game sound**, which is on purpose. The videos have sound. Your normal game sound comes back automatically. |
-| Your antivirus warns about the app | The app includes Frida, the component that reads replays for close calls by looking into the game's memory. Some antivirus programs flag Frida for that reason. The app only uses it on Awesomenauts; you can allow the app, or download the [source](INSTALL.md) instead. |
 | Videos are huge `.mpeg` files | ffmpeg isn't set up yet. Open **Setup...** and click **Download ffmpeg**. |
 | The game updated and exports stopped working | The exporter is made for game version 5.0.1a. Look for a newer version of this app on the Releases page. |
 

@@ -167,6 +167,32 @@ Fixing the finished audio afterwards drifted, so the DLL replaces the loop itsel
 still had a noise wall: dumping the float mix showed NaN and values up to 1e38 in some per-sound buffers,
 which are now silenced before the mixer adds them up (`0x709810`).
 
+## 15. Highlight timeline and exact finishers
+
+In build 423 the highlight manager requests continuous data at `0x7e28cc`
+via `0x5c5a90`. The loop at `0x7e3160` walks player entries. At `0x7e31b0`
+it uses the counter at entry offset `+0x4c` (track 3) and `0x7bff50` to
+locate counter changes. The manager then requests main blocks via `0x5c5840`
+at `0x7e29d5` and `0x7e2e5f`. The viewer also calls this routine at
+`0x816b45` and `0x816c2e`. Selection uses the time bounds at offsets
+`+0x5c` and `+0x60` in `0x5c6280`.
+
+The local and remote paths at `0x5c5dcb` and `0x5c6439` both enter the main
+block decoder `0x7cced0` at the beginning of a bitstream. The event reader
+`0x7cff00` runs at `0x7cd0cc` after variable-length tracks. Events are
+followed by beams, so the file end provides no fixed event offset.
+
+The offline timeline combines increases on tracks 3 and 4 (kills and deaths)
+by persistent entry ID. In 7,332 local blocks it flagged 1,950 blocks, covering
+all 1,887 blocks with known player kills. Only 340 of 2,300 kill times matched
+either counter within 1 ms. The counters alone cannot identify the finisher.
+
+For exact search, `exporter/replay_index.c` walks lengths and saves bit offsets.
+`nautsexport/highlights.py` reads type-11 events using the reference Python
+decoder, validates the tail and seeks to the relevant player tracks, including
+those across adjacent blocks. Checking every block preserves kills even if
+companions are incomplete. The index needs no game process or game DLL.
+
 ## Reusable recipe
 
 1. Find a log string → its function (`strref.py`), or the global it initialises (`absref.py`).

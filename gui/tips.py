@@ -14,7 +14,7 @@ TEXT = {
     "Filter": "Narrow down the replay list. Nothing here starts the game.",
     "Player name contains": "Only replays with a player whose name contains this text (any team).",
     "Character": "Only replays where the recording player (or anyone, see 'played by anyone') played this naut.",
-    "played by anyone": "Character filter: match replays where any player picked that naut, not only you.",
+    "played by anyone": "With no player filter, consider both teams. With a name filter, the name and character must match the same player.",
     "Map": "Only replays on this map.",
     "Date from": "Only replays recorded on or after this date (YYYY-MM-DD).",
     "to": "Only replays recorded on or before this date (YYYY-MM-DD).",
@@ -23,9 +23,9 @@ TEXT = {
                                             "4.7.2). They can still be searched, just not exported.",
     "Apply filter": "Filter the list with the settings above.",
     "Reset": "Clear all filters.",
-    "Search moments in selected...": "Go to tab 2 and search only the replays you selected (highlighted) here. "
+    "Explore selected…": "Go to tab 2 and search only the replays you selected (highlighted) here. "
                                      "Ctrl-click or Shift-click to select several.",
-    "Add whole matches of selected replays to moments": "Add each selected replay as one clip of the whole "
+    "Add whole matches": "Add each selected replay as one clip of the whole "
                                                         "match to the list in tab 2.",
 
     # tab 2 - moments
@@ -52,8 +52,8 @@ TEXT = {
     "Search": "Find the moments (instant, no game needed).",
     "Check all": "Tick every moment (ticked = will be exported).",
     "Check none": "Untick every moment.",
-    "Check highlighted": "Tick the rows you selected (highlighted) with the mouse.",
-    "Uncheck highlighted": "Untick the rows you selected (highlighted) with the mouse.",
+    "Check selected": "Tick the rows you selected with the mouse.",
+    "Uncheck selected": "Untick the rows you selected with the mouse.",
     "Remove checked": "Remove the ticked moments from the list.",
     "+ overview stills for checked": "For each ticked moment, also add a 2-second whole-map shot (plus a PNG).",
     "+ whole matches for checked": "For each ticked moment, also add its whole match as one clip.",

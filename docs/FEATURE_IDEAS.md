@@ -5,8 +5,7 @@ Ideas for what to add next, roughly ordered by value and effort within each sect
 
 ## App and usability
 
-1. **Close calls in the downloadable app**: reading replays needs Frida, which the one-file app doesn't
-   include. Better: move the extraction into the DLL as an "analyze" job mode, so no Frida is needed at all.
+1. **Skillshot review** with trajectories and an editable list of abilities.
 2. **Montage builder**: join exported clips (with a short crossfade and optional music) into one video,
    ordered by date, kill count or map.
 3. **Clip naming templates**: `--name "{date}_{map}_{label}_{victims}"`.
@@ -21,7 +20,7 @@ Ideas for what to add next, roughly ordered by value and effort within each sect
 
 9. **More finders**: shutdowns ("The Killing Spree of X has ended"), kills on a specific character,
    turret and base kills.
-10. **Close calls for other characters**: the ability rules are made for Ayla.
+10. **Expand skill names** for older builds and unrecognized icons.
 11. **More from the recorded data**: assists, positions, damage dealt per fight.
 12. **Other game languages**: the kill-feed parser expects English game text.
 
@@ -61,5 +60,4 @@ The GUI works around these; fixing them in `nautsexport` would simplify it:
   `server.start`.
 * **Shared per-clip overrides** (`snapshot`, `x/y/zoom`, camera) for the CLI and GUI, and the resolution, fps
   and convert lists as constants in `jobs`.
-* **`finders.closecall_clips` should set `Clip.player`** and keep the `hp_estimate_unreliable` flag in `meta`.
-* **An importable close-call API** instead of running `closecall.py` as a subprocess.
+* **Stream results** to the GUI as each recording is decoded.
